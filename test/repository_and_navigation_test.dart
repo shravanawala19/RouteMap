@@ -4,6 +4,7 @@ import 'package:routemap/core/audio/voice_guidance_service.dart';
 import 'package:routemap/data/cloud/cloud_sync_service.dart';
 import 'package:routemap/data/local/local_database.dart';
 import 'package:routemap/data/repositories/route_repository.dart';
+import 'package:routemap/domain/models/live_location_session.dart';
 import 'package:routemap/domain/models/route_point.dart';
 import 'package:routemap/domain/models/route_waypoint.dart';
 import 'package:routemap/domain/models/saved_route.dart';
@@ -89,6 +90,33 @@ void main() {
     final bobRoutes = await db.getAllRoutes(ownerId: 'uid-bob');
     expect(aliceRoutes.map((r) => r.id), ['user-a-1']);
     expect(bobRoutes.map((r) => r.id), ['user-b-1']);
+
+    // Mutual live location session visibility check
+    final session = LiveLocationSession(
+      id: 'sess-1',
+      fromUid: 'uid-alice',
+      fromName: 'Alice',
+      fromEmail: 'alice@example.com',
+      toUid: 'uid-bob',
+      toName: 'Bob',
+      toEmail: 'bob@example.com',
+      status: LiveSessionStatus.accepted,
+      fromSharing: true,
+      toSharing: true,
+      fromLocation: const LivePeerCoordinate(
+        latitude: 12.9716,
+        longitude: 77.5946,
+        updatedAtMs: 1000,
+      ),
+      toLocation: const LivePeerCoordinate(
+        latitude: 12.9756,
+        longitude: 77.6066,
+        updatedAtMs: 1000,
+      ),
+      updatedAtMs: 1000,
+    );
+    expect(session.peerLocationFor('uid-alice')?.latitude, 12.9756);
+    expect(session.peerLocationFor('uid-bob')?.latitude, 12.9716);
 
     await db.close();
   });

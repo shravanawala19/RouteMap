@@ -3,9 +3,11 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geolocator/geolocator.dart';
 import '../../data/cloud/cloud_sync_service.dart';
+import '../../data/cloud/live_location_service.dart';
 import '../../data/local/local_database.dart';
 import '../../data/navigation/standard_routing_service.dart';
 import '../../data/repositories/route_repository.dart';
+import '../../domain/models/live_location_session.dart';
 import '../../domain/models/saved_route.dart';
 import '../../features/navigate/route_navigation_controller.dart';
 import '../../features/record/route_recorder_controller.dart';
@@ -24,6 +26,41 @@ final cloudSyncServiceProvider = Provider<CloudSyncService>((ref) {
 
 final standardRoutingProvider = Provider<StandardRoutingService>((ref) {
   return StandardRoutingService();
+});
+
+final liveLocationServiceProvider = Provider<LiveLocationService>((ref) {
+  final service = LiveLocationService(
+    cloudSync: ref.watch(cloudSyncServiceProvider),
+  );
+  ref.onDispose(service.dispose);
+  return service;
+});
+
+final liveSessionsProvider = StreamProvider<List<LiveLocationSession>>((ref) {
+  return ref.watch(liveLocationServiceProvider).watchMySessions();
+});
+
+final livePeersProvider = Provider<List<LivePeerMarker>>((ref) {
+  final sessions = ref.watch(liveSessionsProvider).valueOrNull ?? const [];
+  final myUid = ref.watch(cloudSyncServiceProvider).currentUserId;
+  if (myUid == null) return const [];
+
+  final peers = <LivePeerMarker>[];
+  for (final s in sessions) {
+    final loc = s.peerLocationFor(myUid);
+    if (loc != null) {
+      peers.add(
+        LivePeerMarker(
+          sessionId: s.id,
+          name: s.peerName(myUid),
+          latitude: loc.latitude,
+          longitude: loc.longitude,
+          heading: loc.heading,
+        ),
+      );
+    }
+  }
+  return peers;
 });
 
 final routeRepositoryProvider = Provider<RouteRepository>((ref) {

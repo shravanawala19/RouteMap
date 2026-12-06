@@ -10,6 +10,7 @@ import '../../core/providers/app_providers.dart';
 import '../../core/settings/app_settings.dart';
 import '../../core/theme/rm_tokens.dart';
 import '../../data/map/offline_tile_provider.dart';
+import '../../domain/models/live_location_session.dart';
 import '../../domain/models/route_point.dart';
 import '../../domain/models/route_waypoint.dart';
 
@@ -33,6 +34,7 @@ class HybridRouteMap extends ConsumerStatefulWidget {
     this.completedSegmentIndex,
     this.interactive = true,
     this.onLocateMe,
+    this.livePeers = const [],
   });
 
   final List<RoutePoint> points;
@@ -46,6 +48,7 @@ class HybridRouteMap extends ConsumerStatefulWidget {
   final int? completedSegmentIndex;
   final bool interactive;
   final VoidCallback? onLocateMe;
+  final List<LivePeerMarker> livePeers;
 
   @override
   ConsumerState<HybridRouteMap> createState() => _HybridRouteMapState();
@@ -274,6 +277,15 @@ class _HybridRouteMapState extends ConsumerState<HybridRouteMap> {
                 : gmaps.BitmapDescriptor.hueOrange,
           ),
         ),
+      for (final peer in widget.livePeers)
+        gmaps.Marker(
+          markerId: gmaps.MarkerId('peer_${peer.sessionId}'),
+          position: gmaps.LatLng(peer.latitude, peer.longitude),
+          infoWindow: gmaps.InfoWindow(title: '${peer.name} (Live)'),
+          icon: gmaps.BitmapDescriptor.defaultMarkerWithHue(
+            gmaps.BitmapDescriptor.hueGreen,
+          ),
+        ),
     };
 
     return gmaps.GoogleMap(
@@ -385,6 +397,49 @@ class _HybridRouteMapState extends ConsumerState<HybridRouteMap> {
                   : const Color(0xFFF97316),
               size: 24,
             ),
+          ),
+        ),
+      for (final peer in widget.livePeers)
+        fm.Marker(
+          point: ll.LatLng(peer.latitude, peer.longitude),
+          width: 110,
+          height: 54,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: const Color(0xE61C1C1E),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: Colors.white24),
+                ),
+                child: Text(
+                  peer.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 10,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 3),
+              Container(
+                width: 20,
+                height: 20,
+                decoration: BoxDecoration(
+                  color: RmTokens.ok,
+                  shape: BoxShape.circle,
+                  border: Border.all(color: Colors.white, width: 2.5),
+                  boxShadow: const [
+                    BoxShadow(blurRadius: 6, color: Color(0x66000000)),
+                  ],
+                ),
+              ),
+            ],
           ),
         ),
       if (widget.userLat != null && widget.userLng != null)

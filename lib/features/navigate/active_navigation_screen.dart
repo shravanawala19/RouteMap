@@ -57,6 +57,7 @@ class _ActiveNavigationScreenState
   @override
   Widget build(BuildContext context) {
     final nav = ref.watch(routeNavigationProvider);
+    final livePeers = ref.watch(livePeersProvider);
     final activeRoute = nav.activeRoute ?? widget.route;
 
     return Scaffold(
@@ -75,6 +76,7 @@ class _ActiveNavigationScreenState
                 snappedLng: nav.snappedLng,
                 isOffRoute: nav.isOffRoute,
                 completedSegmentIndex: nav.snappedSegmentIndex,
+                livePeers: livePeers,
               ),
             ),
 

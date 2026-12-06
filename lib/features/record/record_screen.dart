@@ -12,6 +12,7 @@ import '../../domain/models/route_waypoint.dart';
 import '../../domain/models/saved_route.dart';
 import '../../shared/widgets/hybrid_route_map.dart';
 import 'destination_search_sheet.dart';
+import 'live_location_sheet.dart';
 import 'route_recorder_controller.dart';
 
 class RecordScreen extends ConsumerWidget {
@@ -22,6 +23,11 @@ class RecordScreen extends ConsumerWidget {
     final rec = ref.watch(routeRecorderProvider);
     final isOnline = ref.watch(isOnlineProvider).valueOrNull ?? true;
     final currentPos = ref.watch(currentLocationProvider);
+    final livePeers = ref.watch(livePeersProvider);
+    final liveSessions = ref.watch(liveSessionsProvider).valueOrNull ?? const [];
+    final myUid = ref.watch(cloudSyncServiceProvider).currentUserId;
+    final hasIncoming = myUid != null &&
+        liveSessions.any((s) => s.isIncomingFor(myUid));
     final latest = rec.latestPoint;
 
     final userLat = latest?.latitude ?? currentPos?.latitude;
@@ -38,6 +44,7 @@ class RecordScreen extends ConsumerWidget {
             userLat: userLat,
             userLng: userLng,
             userHeadingDegrees: userHeading,
+            livePeers: livePeers,
             onLocateMe: () =>
                 ref.read(currentLocationProvider.notifier).refresh(),
           ),
@@ -131,6 +138,48 @@ class RecordScreen extends ConsumerWidget {
                               fontWeight: FontWeight.w500,
                             ),
                           ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Semantics(
+                  button: true,
+                  label: 'Live location share',
+                  child: GestureDetector(
+                    onTap: () => _openLiveShareSheet(context),
+                    child: RmTokens.glass(
+                      radius: 22,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 10,
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            CupertinoIcons.person_2_fill,
+                            size: 16,
+                            color: livePeers.isNotEmpty
+                                ? RmTokens.ok
+                                : hasIncoming
+                                    ? RmTokens.accent
+                                    : Colors.white,
+                          ),
+                          if (livePeers.isNotEmpty || hasIncoming) ...[
+                            const SizedBox(width: 5),
+                            Text(
+                              hasIncoming
+                                  ? 'Req'
+                                  : '${livePeers.length}',
+                              style: const TextStyle(
+                                color: RmTokens.textPrimary,
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ],
                         ],
                       ),
                     ),
@@ -323,6 +372,18 @@ class RecordScreen extends ConsumerWidget {
           ],
         ),
       ],
+    );
+  }
+
+  Future<void> _openLiveShareSheet(BuildContext context) async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: RmTokens.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(RmTokens.rPanel)),
+      ),
+      builder: (_) => const LiveLocationSheet(),
     );
   }
 
