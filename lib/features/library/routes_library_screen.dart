@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -9,6 +10,7 @@ import '../../core/providers/app_providers.dart';
 import '../../core/theme/rm_tokens.dart';
 import '../../domain/models/saved_route.dart';
 import '../../shared/widgets/route_mini_preview.dart';
+import '../navigate/active_navigation_screen.dart';
 import 'route_detail_screen.dart';
 
 class RoutesLibraryScreen extends ConsumerStatefulWidget {
@@ -36,157 +38,216 @@ class _RoutesLibraryScreenState extends ConsumerState<RoutesLibraryScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Padding(
-                padding: EdgeInsets.fromLTRB(20, 16, 20, 12),
-                child: Text(
-                  'Saved Routes',
-                  style: TextStyle(
-                    color: RmTokens.textPrimary,
-                    fontSize: 28,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: -0.6,
-                  ),
-                ),
-              ),
               Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 20),
+                padding: const EdgeInsets.fromLTRB(20, 16, 20, 12),
                 child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
                   children: [
                     Expanded(
-                      child: TextField(
-                        onChanged: (v) =>
-                            setState(() => _query = v.trim().toLowerCase()),
-                        style: const TextStyle(color: RmTokens.textPrimary),
-                        decoration: const InputDecoration(
-                          hintText: 'Search routes',
-                          prefixIcon: Icon(Icons.search, size: 18),
-                        ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text(
+                            'Saved Routes',
+                            style: TextStyle(
+                              color: RmTokens.textPrimary,
+                              fontSize: 28,
+                              fontWeight: FontWeight.w700,
+                              letterSpacing: -0.6,
+                            ),
+                          ),
+                          routesAsync.whenOrNull(
+                                data: (all) {
+                                  final totalDist = all.fold<double>(
+                                    0,
+                                    (sum, r) => sum + r.totalDistanceMeters,
+                                  );
+                                  return Text(
+                                    '${all.length} ${all.length == 1 ? 'route' : 'routes'} • ${GeoMath.formatDistance(totalDist)} mapped',
+                                    style: const TextStyle(
+                                      color: RmTokens.textSecondary,
+                                      fontSize: 13,
+                                    ),
+                                  );
+                                },
+                              ) ??
+                              const SizedBox.shrink(),
+                        ],
                       ),
                     ),
-                    const SizedBox(width: 8),
-                    IconButton.filledTonal(
-                      tooltip: 'Import GPX route',
-                      onPressed: _importGpx,
-                      style: IconButton.styleFrom(
-                        backgroundColor: RmTokens.surfaceRaised,
-                        foregroundColor: RmTokens.iosBlue,
-                      ),
-                      icon: const Icon(Icons.file_upload_outlined),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 12),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 20),
-                child: Row(
-                  children: [
-                    FilterChip(
-                      label: const Text('All Routes'),
-                      selected: !_cloudOnly,
-                      selectedColor: RmTokens.iosBlue.withValues(alpha: 0.2),
-                      checkmarkColor: RmTokens.iosBlue,
-                      onSelected: (_) => setState(() => _cloudOnly = false),
-                    ),
-                    const SizedBox(width: 8),
-                    FilterChip(
-                      label: const Text('Cloud Synced'),
-                      selected: _cloudOnly,
-                      selectedColor: RmTokens.iosBlue.withValues(alpha: 0.2),
-                      checkmarkColor: RmTokens.iosBlue,
-                      onSelected: (_) => setState(() => _cloudOnly = true),
-                    ),
-                    const Spacer(),
-                    TextButton.icon(
-                      onPressed: () async {
+                    _HeaderPillButton(
+                      icon: CupertinoIcons.arrow_2_circlepath,
+                      label: 'Sync',
+                      onTap: () async {
                         final summary = await ref
                             .read(routeRepositoryProvider)
                             .syncWithCloud();
                         if (context.mounted) {
                           ScaffoldMessenger.of(context).showSnackBar(
                             SnackBar(
-                              content: Text(summary.message ?? 'Sync finished'),
+                              content:
+                                  Text(summary.message ?? 'Sync finished'),
                             ),
                           );
                         }
                       },
-                      icon: const Icon(Icons.sync_rounded, size: 18),
-                      label: const Text('Sync'),
+                    ),
+                    const SizedBox(width: 8),
+                    _HeaderPillButton(
+                      icon: CupertinoIcons.arrow_up_doc,
+                      label: 'Import',
+                      accent: true,
+                      onTap: _importGpx,
                     ),
                   ],
                 ),
               ),
-              Expanded(
-          child: routesAsync.when(
-            loading: () => const Center(child: CircularProgressIndicator()),
-            error: (e, _) => Center(child: Text('Error loading routes: $e')),
-            data: (routes) {
-              final filtered = routes.where((r) {
-                if (_cloudOnly && r.storageMode != StorageMode.cloudSynced) {
-                  return false;
-                }
-                if (_query.isEmpty) return true;
-                return r.name.toLowerCase().contains(_query) ||
-                    r.description.toLowerCase().contains(_query);
-              }).toList();
-
-              if (filtered.isEmpty) {
-                return Center(
-                  child: Padding(
-                    padding: const EdgeInsets.all(28),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          Icons.alt_route_rounded,
-                          size: 56,
-                          color: Colors.white.withValues(alpha: 0.25),
-                        ),
-                        const SizedBox(height: 12),
-                        const Text(
-                          'No saved routes yet',
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 20),
+                child: TextField(
+                  onChanged: (v) =>
+                      setState(() => _query = v.trim().toLowerCase()),
+                  style: const TextStyle(color: RmTokens.textPrimary),
+                  decoration: const InputDecoration(
+                    hintText: 'Search saved shortcuts',
+                    prefixIcon: Icon(CupertinoIcons.search, size: 18),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 20),
+                child: SizedBox(
+                  width: double.infinity,
+                  child: CupertinoSlidingSegmentedControl<bool>(
+                    groupValue: _cloudOnly,
+                    backgroundColor: RmTokens.surface,
+                    thumbColor: RmTokens.surfaceRaised,
+                    children: const {
+                      false: Padding(
+                        padding: EdgeInsets.symmetric(vertical: 8),
+                        child: Text(
+                          'All Routes',
                           style: TextStyle(
-                            color: Colors.white,
-                            fontSize: 17,
-                            fontWeight: FontWeight.w700,
+                            color: RmTokens.textPrimary,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w500,
                           ),
                         ),
-                        const SizedBox(height: 6),
-                        const Text(
-                          'Record a shortcut on the Record tab (or tap Simulate) to store it locally or in the cloud.',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(color: Color(0xFF94A3B8)),
-                        ),
-                      ],
-                    ),
-                  ),
-                );
-              }
-
-              return ListView.separated(
-                padding: const EdgeInsets.fromLTRB(20, 12, 20, 112),
-                itemCount: filtered.length,
-                separatorBuilder: (_, __) => const SizedBox(height: 12),
-                itemBuilder: (ctx, i) {
-                  final route = filtered[i];
-                  return _RouteCard(
-                    route: route,
-                    onDelete: () => _confirmDeleteRoute(route),
-                    onTap: () => Navigator.of(context).push(
-                      MaterialPageRoute(
-                        builder: (_) => RouteDetailScreen(route: route),
                       ),
-                    ),
-                  );
-                },
-              );
-            },
+                      true: Padding(
+                        padding: EdgeInsets.symmetric(vertical: 8),
+                        child: Text(
+                          'Cloud Synced',
+                          style: TextStyle(
+                            color: RmTokens.textPrimary,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                      ),
+                    },
+                    onValueChanged: (v) {
+                      if (v != null) setState(() => _cloudOnly = v);
+                    },
+                  ),
+                ),
+              ),
+              const SizedBox(height: 8),
+              Expanded(
+                child: routesAsync.when(
+                  loading: () =>
+                      const Center(child: CircularProgressIndicator()),
+                  error: (e, _) =>
+                      Center(child: Text('Error loading routes: $e')),
+                  data: (routes) {
+                    final filtered = routes.where((r) {
+                      if (_cloudOnly &&
+                          r.storageMode != StorageMode.cloudSynced) {
+                        return false;
+                      }
+                      if (_query.isEmpty) return true;
+                      return r.name.toLowerCase().contains(_query) ||
+                          r.description.toLowerCase().contains(_query);
+                    }).toList();
+
+                    if (filtered.isEmpty) {
+                      return Center(
+                        child: Padding(
+                          padding: const EdgeInsets.all(28),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Container(
+                                width: 64,
+                                height: 64,
+                                decoration: BoxDecoration(
+                                  color: RmTokens.surface,
+                                  borderRadius: BorderRadius.circular(18),
+                                  border: Border.all(color: RmTokens.border),
+                                ),
+                                child: const Icon(
+                                  CupertinoIcons.map_pin_ellipse,
+                                  size: 30,
+                                  color: RmTokens.iosBlue,
+                                ),
+                              ),
+                              const SizedBox(height: 14),
+                              const Text(
+                                'No saved routes yet',
+                                style: TextStyle(
+                                  color: RmTokens.textPrimary,
+                                  fontSize: 17,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              const SizedBox(height: 6),
+                              const Text(
+                                'Record a shortcut on the Record tab or import a GPX file to reuse it anytime.',
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  color: RmTokens.textSecondary,
+                                  fontSize: 13.5,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      );
+                    }
+
+                    return ListView.separated(
+                      padding: const EdgeInsets.fromLTRB(20, 8, 20, 112),
+                      itemCount: filtered.length,
+                      separatorBuilder: (_, __) => const SizedBox(height: 14),
+                      itemBuilder: (ctx, i) {
+                        final route = filtered[i];
+                        return _RouteHeroCard(
+                          route: route,
+                          onDelete: () => _confirmDeleteRoute(route),
+                          onNavigate: (reverse) => Navigator.of(context).push(
+                            MaterialPageRoute(
+                              builder: (_) => ActiveNavigationScreen(
+                                route: route,
+                                reverse: reverse,
+                              ),
+                            ),
+                          ),
+                          onTap: () => Navigator.of(context).push(
+                            MaterialPageRoute(
+                              builder: (_) => RouteDetailScreen(route: route),
+                            ),
+                          ),
+                        );
+                      },
+                    );
+                  },
+                ),
+              ),
+            ],
           ),
         ),
-      ],
-    ),
-    ),
-    ),
+      ),
     );
   }
 
@@ -240,100 +301,54 @@ class _RoutesLibraryScreenState extends ConsumerState<RoutesLibraryScreen> {
   }
 }
 
-class _RouteCard extends StatelessWidget {
-  const _RouteCard({
-    required this.route,
+class _HeaderPillButton extends StatelessWidget {
+  const _HeaderPillButton({
+    required this.icon,
+    required this.label,
     required this.onTap,
-    required this.onDelete,
+    this.accent = false,
   });
-  final SavedRoute route;
+
+  final IconData icon;
+  final String label;
   final VoidCallback onTap;
-  final VoidCallback onDelete;
+  final bool accent;
 
   @override
   Widget build(BuildContext context) {
     return Material(
-      color: RmTokens.surface,
+      color: accent
+          ? RmTokens.iosBlue.withValues(alpha: 0.18)
+          : RmTokens.surface,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(RmTokens.rCard),
-        side: const BorderSide(color: RmTokens.border),
+        borderRadius: BorderRadius.circular(20),
+        side: BorderSide(
+          color: accent
+              ? RmTokens.iosBlue.withValues(alpha: 0.45)
+              : RmTokens.border,
+        ),
       ),
       child: InkWell(
-        borderRadius: BorderRadius.circular(RmTokens.rCard),
+        borderRadius: BorderRadius.circular(20),
         onTap: onTap,
         child: Padding(
-          padding: const EdgeInsets.all(12),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
           child: Row(
+            mainAxisSize: MainAxisSize.min,
             children: [
-              SizedBox(
-                width: 78,
-                height: 78,
-                child: RouteMiniPreview(points: route.points),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      route.name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: RmTokens.textPrimary,
-                        fontSize: 16,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      '${GeoMath.formatDistance(route.totalDistanceMeters)} • '
-                      '${GeoMath.formatDuration(route.durationSeconds)} • '
-                      '${route.waypoints.length} cues',
-                      style: const TextStyle(
-                        color: RmTokens.textSecondary,
-                        fontSize: 12.5,
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    Row(
-                      children: [
-                        if (route.hasOfflineTiles)
-                          const _MiniTag(
-                            text: 'Offline Ready',
-                            color: RmTokens.ok,
-                          ),
-                        if (route.hasOfflineTiles) const SizedBox(width: 6),
-                        _MiniTag(
-                          text: 'Used ${route.usageCount}x',
-                          color: RmTokens.textMuted,
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
               Icon(
-                route.storageMode == StorageMode.cloudSynced
-                    ? Icons.cloud_done_outlined
-                    : Icons.phone_android_outlined,
-                size: 16,
-                color: route.syncStatus == SyncStatus.synced
-                    ? RmTokens.iosBlue
-                    : RmTokens.textMuted,
+                icon,
+                size: 15,
+                color: accent ? RmTokens.iosBlue : RmTokens.textPrimary,
               ),
-              IconButton(
-                tooltip: 'Delete route',
-                onPressed: onDelete,
-                icon: const Icon(
-                  Icons.delete_outline_rounded,
-                  color: RmTokens.textSecondary,
-                  size: 20,
+              const SizedBox(width: 6),
+              Text(
+                label,
+                style: TextStyle(
+                  color: accent ? RmTokens.iosBlue : RmTokens.textPrimary,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
                 ),
-              ),
-              const Icon(
-                Icons.chevron_right_rounded,
-                color: RmTokens.textMuted,
               ),
             ],
           ),
@@ -343,25 +358,181 @@ class _RouteCard extends StatelessWidget {
   }
 }
 
-class _MiniTag extends StatelessWidget {
-  const _MiniTag({required this.text, required this.color});
-  final String text;
-  final Color color;
+class _RouteHeroCard extends StatelessWidget {
+  const _RouteHeroCard({
+    required this.route,
+    required this.onTap,
+    required this.onNavigate,
+    required this.onDelete,
+  });
+
+  final SavedRoute route;
+  final VoidCallback onTap;
+  final ValueChanged<bool> onNavigate;
+  final VoidCallback onDelete;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.16),
-        borderRadius: BorderRadius.circular(10),
+    final isCloud = route.storageMode == StorageMode.cloudSynced;
+
+    return Material(
+      color: RmTokens.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(RmTokens.rCard),
+        side: const BorderSide(color: RmTokens.border, width: 0.7),
       ),
-      child: Text(
-        text,
-        style: TextStyle(
-          color: color,
-          fontSize: 11,
-          fontWeight: FontWeight.w600,
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            // Full-width vector map preview banner
+            SizedBox(
+              height: 132,
+              width: double.infinity,
+              child: Stack(
+                children: [
+                  Positioned.fill(
+                    child: RouteMiniPreview(
+                      points: route.points,
+                      strokeColor: RmTokens.accent,
+                      backgroundColor: const Color(0xFF131417),
+                    ),
+                  ),
+                  Positioned(
+                    left: 12,
+                    top: 12,
+                    child: RmTokens.glass(
+                      radius: 14,
+                      blur: 14,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 5,
+                      ),
+                      child: Text(
+                        '${GeoMath.formatDistance(route.totalDistanceMeters)} • ${GeoMath.formatDuration(route.durationSeconds)}',
+                        style: RmTokens.monoMeta.copyWith(
+                          color: RmTokens.textPrimary,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ),
+                  Positioned(
+                    right: 12,
+                    top: 12,
+                    child: RmTokens.glass(
+                      radius: 14,
+                      blur: 14,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 9,
+                        vertical: 5,
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            isCloud
+                                ? CupertinoIcons.cloud_fill
+                                : CupertinoIcons.device_phone_portrait,
+                            size: 13,
+                            color: isCloud
+                                ? RmTokens.iosBlue
+                                : RmTokens.textSecondary,
+                          ),
+                          const SizedBox(width: 5),
+                          Text(
+                            isCloud ? 'Cloud' : 'Local',
+                            style: const TextStyle(
+                              color: RmTokens.textPrimary,
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+
+            // Details & 1-tap navigation controls
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          route.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: RmTokens.textPrimary,
+                            fontSize: 17,
+                            fontWeight: FontWeight.w600,
+                            letterSpacing: -0.3,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Text(
+                        '${route.waypoints.length} cues • ${route.usageCount}x',
+                        style: const TextStyle(
+                          color: RmTokens.textSecondary,
+                          fontSize: 12.5,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: FilledButton.icon(
+                          onPressed: () => onNavigate(false),
+                          icon: const Icon(
+                            CupertinoIcons.location_fill,
+                            size: 15,
+                          ),
+                          label: const Text('Navigate'),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      OutlinedButton.icon(
+                        onPressed: () => onNavigate(true),
+                        icon: const Icon(
+                          CupertinoIcons.arrow_2_squarepath,
+                          size: 15,
+                        ),
+                        label: const Text('Reverse'),
+                      ),
+                      const SizedBox(width: 8),
+                      SizedBox(
+                        width: 48,
+                        height: 48,
+                        child: OutlinedButton(
+                          onPressed: onDelete,
+                          style: OutlinedButton.styleFrom(
+                            padding: EdgeInsets.zero,
+                          ),
+                          child: const Icon(
+                            CupertinoIcons.trash,
+                            size: 18,
+                            color: RmTokens.danger,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ],
         ),
       ),
     );
