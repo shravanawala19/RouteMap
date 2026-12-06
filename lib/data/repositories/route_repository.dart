@@ -34,24 +34,28 @@ class RouteRepository {
   final _routesController = StreamController<List<SavedRoute>>.broadcast();
   Stream<List<SavedRoute>> get routesStream => _routesController.stream;
 
+  String get _ownerId => cloudSyncService.activeOwnerId;
+
   Future<List<SavedRoute>> loadRoutes() async {
-    final routes = await localDatabase.getAllRoutes();
+    final routes = await localDatabase.getAllRoutes(ownerId: _ownerId);
     if (!_routesController.isClosed) {
       _routesController.add(routes);
     }
     return routes;
   }
 
-  Future<SavedRoute?> getRoute(String id) => localDatabase.getRouteById(id);
+  Future<SavedRoute?> getRoute(String id) =>
+      localDatabase.getRouteById(id, ownerId: _ownerId);
 
-  /// Saves a route locally first, and if [StorageMode.cloudSynced] is selected,
-  /// marks it pendingUpload and attempts immediate background cloud sync.
+  /// Saves a route locally first (scoped to the active account), and if
+  /// [StorageMode.cloudSynced] is selected, queues or uploads to Firestore.
   Future<SavedRoute> saveRoute(SavedRoute route) async {
     final desiredStatus = route.storageMode == StorageMode.cloudSynced
         ? SyncStatus.pendingUpload
         : SyncStatus.localOnly;
 
     var toSave = route.copyWith(
+      ownerId: _ownerId,
       syncStatus: desiredStatus,
       updatedAt: DateTime.now(),
     );
@@ -104,7 +108,7 @@ class RouteRepository {
       if (cloudSyncService.isAvailable) {
         final ok = await cloudSyncService.deleteRoute(route.id);
         if (ok) {
-          await localDatabase.deleteRouteHard(route.id);
+          await localDatabase.deleteRouteHard(route.id, ownerId: _ownerId);
         } else {
           await localDatabase.upsertRoute(
             route.copyWith(syncStatus: SyncStatus.pendingDelete),
@@ -116,7 +120,7 @@ class RouteRepository {
         );
       }
     } else {
-      await localDatabase.deleteRouteHard(route.id);
+      await localDatabase.deleteRouteHard(route.id, ownerId: _ownerId);
     }
     await loadRoutes();
   }
@@ -147,14 +151,16 @@ class RouteRepository {
     var downloaded = 0;
     var deleted = 0;
 
-    final allLocal =
-        await localDatabase.getAllRoutes(includePendingDelete: true);
+    final allLocal = await localDatabase.getAllRoutes(
+      ownerId: _ownerId,
+      includePendingDelete: true,
+    );
 
     for (final route in allLocal) {
       if (route.syncStatus == SyncStatus.pendingDelete) {
         final ok = await cloudSyncService.deleteRoute(route.id);
         if (ok) {
-          await localDatabase.deleteRouteHard(route.id);
+          await localDatabase.deleteRouteHard(route.id, ownerId: _ownerId);
           deleted++;
         }
       } else if (route.storageMode == StorageMode.cloudSynced &&
@@ -176,6 +182,7 @@ class RouteRepository {
       if (local == null || remote.updatedAt.isAfter(local.updatedAt)) {
         await localDatabase.upsertRoute(
           remote.copyWith(
+            ownerId: _ownerId,
             storageMode: StorageMode.cloudSynced,
             syncStatus: SyncStatus.synced,
           ),

@@ -1,3 +1,4 @@
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/providers/app_providers.dart';
@@ -87,26 +88,11 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           ),
         ),
         const SizedBox(height: 20),
-        const _SectionTitle('Cloud backup'),
+        const _SectionTitle('Account and cloud sync'),
         Card(
           child: Column(
             children: [
-              ListTile(
-                leading: Icon(
-                  cloud.isAvailable
-                      ? Icons.cloud_done_outlined
-                      : Icons.cloud_off_outlined,
-                  color: cloud.isAvailable ? RmTokens.ok : RmTokens.textMuted,
-                ),
-                title: Text(
-                  cloud.isAvailable ? 'Cloud sync active' : 'Local storage active',
-                ),
-                subtitle: Text(
-                  cloud.isAvailable
-                      ? 'Routes marked for cloud sync are backed up automatically'
-                      : 'All routes are saved locally on this device',
-                ),
-              ),
+              _buildAccountTile(context, cloud),
               const Divider(height: 1),
               SwitchListTile(
                 title: const Text('Back up new routes to cloud by default'),
@@ -135,6 +121,123 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         const SizedBox(height: 96),
       ],
     );
+  }
+
+  Widget _buildAccountTile(BuildContext context, dynamic cloud) {
+    final account = ref.read(cloudSyncServiceProvider).currentAccount;
+    final signedIn = account != null && !account.isAnonymous;
+
+    if (signedIn) {
+      return ListTile(
+        leading: Icon(
+          account.providerLabel == 'Apple'
+              ? Icons.apple
+              : CupertinoIcons.person_crop_circle_fill_badge_checkmark,
+          color: RmTokens.ok,
+          size: 28,
+        ),
+        title: Text(
+          account.displayName?.isNotEmpty == true
+              ? account.displayName!
+              : (account.email ?? 'Signed in'),
+        ),
+        subtitle: Text(
+          '${account.providerLabel} • ${account.email ?? account.uid}',
+        ),
+        trailing: Wrap(
+          spacing: 4,
+          children: [
+            TextButton(
+              onPressed: () async {
+                final summary =
+                    await ref.read(routeRepositoryProvider).syncWithCloud();
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(content: Text(summary.message ?? 'Synced')),
+                  );
+                }
+              },
+              child: const Text('Sync'),
+            ),
+            TextButton(
+              onPressed: () async {
+                await ref.read(cloudSyncServiceProvider).signOut();
+                await ref.read(routeRepositoryProvider).loadRoutes();
+                if (mounted) setState(() {});
+              },
+              child: const Text('Sign out'),
+            ),
+          ],
+        ),
+      );
+    }
+
+    return Padding(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(
+                cloud.isAvailable
+                    ? Icons.cloud_queue_rounded
+                    : Icons.phone_android_outlined,
+                color: RmTokens.iosBlue,
+                size: 20,
+              ),
+              const SizedBox(width: 8),
+              const Expanded(
+                child: Text(
+                  'Sign in to save routes to your account',
+                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.w500),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          const Text(
+            'Your routes are isolated per account and sync across devices when Firebase is connected.',
+            style: TextStyle(color: RmTokens.textSecondary, fontSize: 13),
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: () => _handleOAuth(isApple: false),
+                  icon: const Icon(Icons.g_mobiledata_rounded, size: 22),
+                  label: const Text('Google'),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: () => _handleOAuth(isApple: true),
+                  icon: const Icon(Icons.apple, size: 18),
+                  label: const Text('Apple'),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _handleOAuth({required bool isApple}) async {
+    final service = ref.read(cloudSyncServiceProvider);
+    final err = isApple
+        ? await service.signInWithApple()
+        : await service.signInWithGoogle();
+    if (err == null) {
+      await ref.read(routeRepositoryProvider).syncWithCloud();
+      if (mounted) setState(() {});
+    } else if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(err)),
+      );
+    }
   }
 }
 

@@ -77,6 +77,7 @@ class SavedRoute extends Equatable {
   const SavedRoute({
     required this.id,
     required this.name,
+    this.ownerId = 'guest',
     this.description = '',
     this.tags = const [],
     this.storageMode = StorageMode.localOnly,
@@ -95,6 +96,7 @@ class SavedRoute extends Equatable {
 
   final String id;
   final String name;
+  final String ownerId;
   final String description;
   final List<String> tags;
   final StorageMode storageMode;
@@ -113,6 +115,7 @@ class SavedRoute extends Equatable {
   SavedRoute copyWith({
     String? id,
     String? name,
+    String? ownerId,
     String? description,
     List<String>? tags,
     StorageMode? storageMode,
@@ -131,6 +134,7 @@ class SavedRoute extends Equatable {
     return SavedRoute(
       id: id ?? this.id,
       name: name ?? this.name,
+      ownerId: ownerId ?? this.ownerId,
       description: description ?? this.description,
       tags: tags ?? this.tags,
       storageMode: storageMode ?? this.storageMode,
@@ -181,6 +185,7 @@ class SavedRoute extends Equatable {
 
   Map<String, dynamic> toMetadataMap() => {
         'id': id,
+        'owner_id': ownerId,
         'name': name,
         'description': description,
         'tags_json': jsonEncode(tags),
@@ -217,6 +222,7 @@ class SavedRoute extends Equatable {
 
     return SavedRoute(
       id: map['id'] as String,
+      ownerId: (map['owner_id'] as String?) ?? 'guest',
       name: map['name'] as String,
       description: (map['description'] as String?) ?? '',
       tags: tags,
@@ -259,6 +265,7 @@ class SavedRoute extends Equatable {
   @override
   List<Object?> get props => [
         id,
+        ownerId,
         name,
         description,
         tags,

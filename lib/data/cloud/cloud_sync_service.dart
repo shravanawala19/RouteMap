@@ -1,11 +1,28 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import '../../domain/models/saved_route.dart';
 
-/// Manages optional Firebase Auth + Cloud Firestore synchronization.
-/// Designed to degrade gracefully when offline or before `flutterfire configure`
-/// has been run, so RouteMap always works 100% locally out of the box.
+class CloudAccount {
+  const CloudAccount({
+    required this.uid,
+    this.email,
+    this.displayName,
+    this.providerLabel,
+    this.isAnonymous = false,
+  });
+
+  final String uid;
+  final String? email;
+  final String? displayName;
+  final String? providerLabel;
+  final bool isAnonymous;
+}
+
+/// Manages Firebase OAuth (Google & Apple Sign-In) + Cloud Firestore sync.
+/// Degrades gracefully to local-first guest storage when offline or before
+/// Firebase credentials are configured.
 class CloudSyncService {
   CloudSyncService();
 
@@ -14,24 +31,115 @@ class CloudSyncService {
 
   bool get isAvailable => _initialized;
   String? get lastError => _lastError;
-  String? get currentUserId =>
-      _initialized ? FirebaseAuth.instance.currentUser?.uid : null;
 
-  /// Attempts to initialize Firebase if platform config files exist.
+  User? get _currentUser =>
+      _initialized ? FirebaseAuth.instance.currentUser : null;
+
+  String? get currentUserId => _currentUser?.uid;
+
+  /// Storage key used to isolate saved routes per account (falls back to 'guest').
+  String get activeOwnerId => _currentUser?.uid ?? 'guest';
+
+  CloudAccount? get currentAccount {
+    final u = _currentUser;
+    if (u == null) return null;
+    final providerId =
+        u.providerData.isNotEmpty ? u.providerData.first.providerId : null;
+    final label = switch (providerId) {
+      'google.com' => 'Google',
+      'apple.com' => 'Apple',
+      _ => u.isAnonymous ? 'Guest' : 'Account',
+    };
+    return CloudAccount(
+      uid: u.uid,
+      email: u.email,
+      displayName: u.displayName,
+      providerLabel: label,
+      isAnonymous: u.isAnonymous,
+    );
+  }
+
+  /// Attempts to initialize Firebase from native config files or `--dart-define`
+  /// web options (`FIREBASE_API_KEY`, `FIREBASE_APP_ID`, etc.).
   Future<bool> tryInitialize() async {
     if (_initialized) return true;
     try {
       if (Firebase.apps.isEmpty) {
-        await Firebase.initializeApp();
+        const apiKey = String.fromEnvironment('FIREBASE_API_KEY');
+        const appId = String.fromEnvironment('FIREBASE_APP_ID');
+        const senderId = String.fromEnvironment('FIREBASE_MESSAGING_SENDER_ID');
+        const projectId = String.fromEnvironment('FIREBASE_PROJECT_ID');
+        const authDomain = String.fromEnvironment('FIREBASE_AUTH_DOMAIN');
+
+        if (apiKey.isNotEmpty && appId.isNotEmpty && projectId.isNotEmpty) {
+          await Firebase.initializeApp(
+            options: FirebaseOptions(
+              apiKey: apiKey,
+              appId: appId,
+              messagingSenderId: senderId,
+              projectId: projectId,
+              authDomain: authDomain.isNotEmpty ? authDomain : null,
+            ),
+          );
+        } else {
+          await Firebase.initializeApp();
+        }
       }
       _initialized = true;
       _lastError = null;
       return true;
-    } catch (e) {
+    } catch (_) {
       _initialized = false;
       _lastError = 'Firebase not configured yet (running in Local-First mode).';
       return false;
     }
+  }
+
+  Future<String?> signInWithGoogle() async {
+    if (!await tryInitialize()) {
+      return 'Firebase OAuth is not configured on this build yet. Add Firebase config to enable Google Sign-In.';
+    }
+    try {
+      final provider = GoogleAuthProvider()..addScope('email');
+      if (kIsWeb) {
+        await FirebaseAuth.instance.signInWithPopup(provider);
+      } else {
+        await FirebaseAuth.instance.signInWithProvider(provider);
+      }
+      _lastError = null;
+      return null;
+    } on FirebaseAuthException catch (e) {
+      return e.message ?? e.code;
+    } catch (e) {
+      return '$e';
+    }
+  }
+
+  Future<String?> signInWithApple() async {
+    if (!await tryInitialize()) {
+      return 'Firebase OAuth is not configured on this build yet. Add Firebase config to enable Sign in with Apple.';
+    }
+    try {
+      final provider = OAuthProvider('apple.com')
+        ..addScope('email')
+        ..addScope('name');
+      if (kIsWeb) {
+        await FirebaseAuth.instance.signInWithPopup(provider);
+      } else {
+        await FirebaseAuth.instance.signInWithProvider(provider);
+      }
+      _lastError = null;
+      return null;
+    } on FirebaseAuthException catch (e) {
+      return e.message ?? e.code;
+    } catch (e) {
+      return '$e';
+    }
+  }
+
+  Future<void> signOut() async {
+    if (!_initialized) return;
+    await FirebaseAuth.instance.signOut();
   }
 
   Future<String?> ensureSignedInAnonymously() async {
@@ -49,7 +157,7 @@ class CloudSyncService {
 
   Future<bool> uploadRoute(SavedRoute route) async {
     if (!_initialized) return false;
-    final uid = await ensureSignedInAnonymously();
+    final uid = currentUserId ?? await ensureSignedInAnonymously();
     if (uid == null) return false;
 
     try {
@@ -58,7 +166,7 @@ class CloudSyncService {
           .doc(uid)
           .collection('routes')
           .doc(route.id)
-          .set(route.toFullJson());
+          .set(route.copyWith(ownerId: uid).toFullJson());
       _lastError = null;
       return true;
     } catch (e) {
@@ -69,7 +177,7 @@ class CloudSyncService {
 
   Future<bool> deleteRoute(String routeId) async {
     if (!_initialized) return false;
-    final uid = await ensureSignedInAnonymously();
+    final uid = currentUserId ?? await ensureSignedInAnonymously();
     if (uid == null) return false;
 
     try {
@@ -88,7 +196,7 @@ class CloudSyncService {
 
   Future<List<SavedRoute>> fetchCloudRoutes() async {
     if (!_initialized) return const [];
-    final uid = await ensureSignedInAnonymously();
+    final uid = currentUserId ?? await ensureSignedInAnonymously();
     if (uid == null) return const [];
 
     try {
@@ -98,7 +206,9 @@ class CloudSyncService {
           .collection('routes')
           .get();
       return snap.docs
-          .map((d) => SavedRoute.fromFullJson(d.data()))
+          .map(
+            (d) => SavedRoute.fromFullJson(d.data()).copyWith(ownerId: uid),
+          )
           .toList();
     } catch (e) {
       _lastError = 'Cloud fetch skipped: $e';

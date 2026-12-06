@@ -80,6 +80,16 @@ void main() {
     final tile = await db.getCachedTile('15/234/567');
     expect(tile, isNotNull);
 
+    // Account-wise isolation check
+    final userARoute = route.copyWith(id: 'user-a-1', ownerId: 'uid-alice');
+    final userBRoute = route.copyWith(id: 'user-b-1', ownerId: 'uid-bob');
+    await db.upsertRoute(userARoute);
+    await db.upsertRoute(userBRoute);
+    final aliceRoutes = await db.getAllRoutes(ownerId: 'uid-alice');
+    final bobRoutes = await db.getAllRoutes(ownerId: 'uid-bob');
+    expect(aliceRoutes.map((r) => r.id), ['user-a-1']);
+    expect(bobRoutes.map((r) => r.id), ['user-b-1']);
+
     await db.close();
   });
 

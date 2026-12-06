@@ -22,12 +22,13 @@ class LocalDatabase {
   Database? _db;
 
   // Web browser persistence fallback (SharedPreferences + in-memory tile cache)
-  static const _webRoutesKey = 'rm_web_saved_routes_v1';
+  static const _webRoutesPrefix = 'rm_web_saved_routes_v2_';
   final Map<String, Uint8List> _webTileCache = {};
 
-  Future<List<SavedRoute>> _webReadRoutes() async {
+  Future<List<SavedRoute>> _webReadRoutes(String ownerId) async {
     final prefs = await SharedPreferences.getInstance();
-    final raw = prefs.getString(_webRoutesKey);
+    final raw = prefs.getString('$_webRoutesPrefix$ownerId') ??
+        (ownerId == 'guest' ? prefs.getString('rm_web_saved_routes_v1') : null);
     if (raw == null || raw.isEmpty) return [];
     final list = jsonDecode(raw) as List<dynamic>;
     return list
@@ -35,10 +36,10 @@ class LocalDatabase {
         .toList();
   }
 
-  Future<void> _webWriteRoutes(List<SavedRoute> routes) async {
+  Future<void> _webWriteRoutes(String ownerId, List<SavedRoute> routes) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(
-      _webRoutesKey,
+      '$_webRoutesPrefix$ownerId',
       jsonEncode(routes.map((r) => r.toFullJson()).toList()),
     );
   }
@@ -60,14 +61,22 @@ class LocalDatabase {
 
     return openDatabase(
       dbPath,
-      version: 1,
+      version: 2,
       onConfigure: (db) async {
         await db.execute('PRAGMA foreign_keys = ON');
+      },
+      onUpgrade: (db, oldVersion, newVersion) async {
+        if (oldVersion < 2) {
+          await db.execute(
+            "ALTER TABLE routes ADD COLUMN owner_id TEXT NOT NULL DEFAULT 'guest'",
+          );
+        }
       },
       onCreate: (db, version) async {
         await db.execute('''
           CREATE TABLE routes (
             id TEXT PRIMARY KEY,
+            owner_id TEXT NOT NULL DEFAULT 'guest',
             name TEXT NOT NULL,
             description TEXT NOT NULL DEFAULT '',
             tags_json TEXT NOT NULL DEFAULT '[]',
@@ -136,14 +145,14 @@ class LocalDatabase {
 
   Future<void> upsertRoute(SavedRoute route) async {
     if (kIsWeb) {
-      final list = await _webReadRoutes();
+      final list = await _webReadRoutes(route.ownerId);
       final idx = list.indexWhere((r) => r.id == route.id);
       if (idx >= 0) {
         list[idx] = route;
       } else {
         list.add(route);
       }
-      await _webWriteRoutes(list);
+      await _webWriteRoutes(route.ownerId, list);
       return;
     }
     final db = await database;
@@ -189,9 +198,12 @@ class LocalDatabase {
     });
   }
 
-  Future<List<SavedRoute>> getAllRoutes({bool includePendingDelete = false}) async {
+  Future<List<SavedRoute>> getAllRoutes({
+    String ownerId = 'guest',
+    bool includePendingDelete = false,
+  }) async {
     if (kIsWeb) {
-      final list = await _webReadRoutes();
+      final list = await _webReadRoutes(ownerId);
       final filtered = includePendingDelete
           ? list
           : list
@@ -203,8 +215,12 @@ class LocalDatabase {
     final db = await database;
     final rows = await db.query(
       'routes',
-      where: includePendingDelete ? null : 'sync_status != ?',
-      whereArgs: includePendingDelete ? null : [SyncStatus.pendingDelete.name],
+      where: includePendingDelete
+          ? 'owner_id = ?'
+          : 'owner_id = ? AND sync_status != ?',
+      whereArgs: includePendingDelete
+          ? [ownerId]
+          : [ownerId, SyncStatus.pendingDelete.name],
       orderBy: 'is_favorite DESC, updated_at_ms DESC',
     );
 
@@ -234,9 +250,9 @@ class LocalDatabase {
     return results;
   }
 
-  Future<SavedRoute?> getRouteById(String id) async {
+  Future<SavedRoute?> getRouteById(String id, {String ownerId = 'guest'}) async {
     if (kIsWeb) {
-      final list = await _webReadRoutes();
+      final list = await _webReadRoutes(ownerId);
       for (final r in list) {
         if (r.id == id) return r;
       }
@@ -264,11 +280,11 @@ class LocalDatabase {
     );
   }
 
-  Future<void> deleteRouteHard(String id) async {
+  Future<void> deleteRouteHard(String id, {String ownerId = 'guest'}) async {
     if (kIsWeb) {
-      final list = await _webReadRoutes();
+      final list = await _webReadRoutes(ownerId);
       list.removeWhere((r) => r.id == id);
-      await _webWriteRoutes(list);
+      await _webWriteRoutes(ownerId, list);
       return;
     }
     final db = await database;
