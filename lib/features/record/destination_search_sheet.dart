@@ -214,40 +214,21 @@ class _DestinationSearchSheetState
                 ),
               ),
               const SizedBox(height: 12),
-              Row(
-                children: [
-                  Expanded(
-                    child: FilledButton.icon(
-                      onPressed: () {
-                        final route = _plannedRoute!;
-                        Navigator.of(context).pop();
-                        Navigator.of(context).push(
-                          MaterialPageRoute(
-                            builder: (_) => ActiveNavigationScreen(route: route),
-                          ),
-                        );
-                      },
-                      icon: const Icon(CupertinoIcons.location_fill, size: 16),
-                      label: const Text('Start Navigation'),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  OutlinedButton.icon(
-                    onPressed: () async {
-                      final saved = await ref
-                          .read(routeRepositoryProvider)
-                          .saveRoute(_plannedRoute!);
-                      if (context.mounted) {
-                        Navigator.of(context).pop();
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(content: Text('Saved "${saved.name}" to Routes')),
-                        );
-                      }
-                    },
-                    icon: const Icon(CupertinoIcons.bookmark, size: 16),
-                    label: const Text('Save'),
-                  ),
-                ],
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton.icon(
+                  onPressed: () {
+                    final route = _plannedRoute!;
+                    Navigator.of(context).pop();
+                    Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (_) => ActiveNavigationScreen(route: route),
+                      ),
+                    );
+                  },
+                  icon: const Icon(CupertinoIcons.location_fill, size: 16),
+                  label: const Text('Start Navigation'),
+                ),
               ),
             ],
           ] else if (_results.isNotEmpty) ...[

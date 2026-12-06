@@ -97,7 +97,9 @@ class RouteRepository {
   }
 
   Future<void> incrementUsage(SavedRoute route) async {
-    final updated = route.copyWith(usageCount: route.usageCount + 1);
+    final existing = await getRoute(route.id);
+    if (existing == null) return;
+    final updated = existing.copyWith(usageCount: existing.usageCount + 1);
     await localDatabase.upsertRoute(updated);
     await loadRoutes();
   }
