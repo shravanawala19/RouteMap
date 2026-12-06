@@ -139,6 +139,7 @@ class _RoutesLibraryScreenState extends ConsumerState<RoutesLibraryScreen> {
                   final route = filtered[i];
                   return _RouteCard(
                     route: route,
+                    onDelete: () => _confirmDeleteRoute(route),
                     onTap: () => Navigator.of(context).push(
                       MaterialPageRoute(
                         builder: (_) => RouteDetailScreen(route: route),
@@ -152,6 +153,29 @@ class _RoutesLibraryScreenState extends ConsumerState<RoutesLibraryScreen> {
         ),
       ],
     );
+  }
+
+  Future<void> _confirmDeleteRoute(SavedRoute route) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Delete route?'),
+        content: Text('Remove "${route.name}" from Saved Routes?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (ok == true) {
+      await ref.read(routeRepositoryProvider).deleteRoute(route);
+    }
   }
 
   Future<void> _importGpx() async {
@@ -182,9 +206,14 @@ class _RoutesLibraryScreenState extends ConsumerState<RoutesLibraryScreen> {
 }
 
 class _RouteCard extends StatelessWidget {
-  const _RouteCard({required this.route, required this.onTap});
+  const _RouteCard({
+    required this.route,
+    required this.onTap,
+    required this.onDelete,
+  });
   final SavedRoute route;
   final VoidCallback onTap;
+  final VoidCallback onDelete;
 
   @override
   Widget build(BuildContext context) {
@@ -262,6 +291,15 @@ class _RouteCard extends StatelessWidget {
                       ],
                     ),
                   ],
+                ),
+              ),
+              IconButton(
+                tooltip: 'Delete route',
+                onPressed: onDelete,
+                icon: const Icon(
+                  Icons.delete_outline_rounded,
+                  color: Colors.white54,
+                  size: 20,
                 ),
               ),
               const Icon(Icons.chevron_right_rounded, color: Colors.white38),
