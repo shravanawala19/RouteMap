@@ -1,5 +1,7 @@
+import 'dart:convert';
 import 'dart:io';
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/geo/geo_math.dart';
@@ -156,14 +158,20 @@ class _RoutesLibraryScreenState extends ConsumerState<RoutesLibraryScreen> {
     final result = await FilePicker.platform.pickFiles(
       type: FileType.custom,
       allowedExtensions: const ['gpx', 'xml'],
+      withData: kIsWeb,
     );
     if (result == null || result.files.isEmpty) return;
-    final path = result.files.single.path;
-    if (path == null) return;
-    final content = await File(path).readAsString();
+    final picked = result.files.single;
+    String? content;
+    if (picked.bytes != null) {
+      content = utf8.decode(picked.bytes!);
+    } else if (!kIsWeb && picked.path != null) {
+      content = await File(picked.path!).readAsString();
+    }
+    if (content == null || content.trim().isEmpty) return;
     final saved = await ref.read(routeRepositoryProvider).importGpxString(
           content,
-          fallbackName: result.files.single.name.replaceAll('.gpx', ''),
+          fallbackName: picked.name.replaceAll('.gpx', ''),
         );
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(

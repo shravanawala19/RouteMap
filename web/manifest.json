@@ -1,11 +1,11 @@
 {
-    "name": "routemap",
-    "short_name": "routemap",
+    "name": "RouteMap",
+    "short_name": "RouteMap",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#141517",
     "theme_color": "#141517",
-    "description": "A new Flutter project.",
+    "description": "Record any shortcut once and follow the exact path again, even offline.",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [
