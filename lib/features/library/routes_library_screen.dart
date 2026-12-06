@@ -27,64 +27,96 @@ class _RoutesLibraryScreenState extends ConsumerState<RoutesLibraryScreen> {
   Widget build(BuildContext context) {
     final routesAsync = ref.watch(savedRoutesProvider);
 
-    return Column(
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-          child: Row(
+    return SafeArea(
+      bottom: false,
+      child: Align(
+        alignment: Alignment.topCenter,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 680),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Expanded(
-                child: TextField(
-                  onChanged: (v) => setState(() => _query = v.trim().toLowerCase()),
-                  style: const TextStyle(color: Colors.white),
-                  decoration: const InputDecoration(
-                    hintText: 'Search routes',
-                    prefixIcon: Icon(Icons.search, size: 18),
+              const Padding(
+                padding: EdgeInsets.fromLTRB(20, 16, 20, 12),
+                child: Text(
+                  'Saved Routes',
+                  style: TextStyle(
+                    color: RmTokens.textPrimary,
+                    fontSize: 28,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: -0.6,
                   ),
                 ),
               ),
-              const SizedBox(width: 8),
-              IconButton.filledTonal(
-                tooltip: 'Import GPX route',
-                onPressed: _importGpx,
-                icon: const Icon(Icons.file_upload_outlined),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 20),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        onChanged: (v) =>
+                            setState(() => _query = v.trim().toLowerCase()),
+                        style: const TextStyle(color: RmTokens.textPrimary),
+                        decoration: const InputDecoration(
+                          hintText: 'Search routes',
+                          prefixIcon: Icon(Icons.search, size: 18),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    IconButton.filledTonal(
+                      tooltip: 'Import GPX route',
+                      onPressed: _importGpx,
+                      style: IconButton.styleFrom(
+                        backgroundColor: RmTokens.surfaceRaised,
+                        foregroundColor: RmTokens.iosBlue,
+                      ),
+                      icon: const Icon(Icons.file_upload_outlined),
+                    ),
+                  ],
+                ),
               ),
-            ],
-          ),
-        ),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          child: Row(
-            children: [
-              FilterChip(
-                label: const Text('All Routes'),
-                selected: !_cloudOnly,
-                onSelected: (_) => setState(() => _cloudOnly = false),
+              const SizedBox(height: 12),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 20),
+                child: Row(
+                  children: [
+                    FilterChip(
+                      label: const Text('All Routes'),
+                      selected: !_cloudOnly,
+                      selectedColor: RmTokens.iosBlue.withValues(alpha: 0.2),
+                      checkmarkColor: RmTokens.iosBlue,
+                      onSelected: (_) => setState(() => _cloudOnly = false),
+                    ),
+                    const SizedBox(width: 8),
+                    FilterChip(
+                      label: const Text('Cloud Synced'),
+                      selected: _cloudOnly,
+                      selectedColor: RmTokens.iosBlue.withValues(alpha: 0.2),
+                      checkmarkColor: RmTokens.iosBlue,
+                      onSelected: (_) => setState(() => _cloudOnly = true),
+                    ),
+                    const Spacer(),
+                    TextButton.icon(
+                      onPressed: () async {
+                        final summary = await ref
+                            .read(routeRepositoryProvider)
+                            .syncWithCloud();
+                        if (context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text(summary.message ?? 'Sync finished'),
+                            ),
+                          );
+                        }
+                      },
+                      icon: const Icon(Icons.sync_rounded, size: 18),
+                      label: const Text('Sync'),
+                    ),
+                  ],
+                ),
               ),
-              const SizedBox(width: 8),
-              FilterChip(
-                label: const Text('Cloud Synced'),
-                selected: _cloudOnly,
-                onSelected: (_) => setState(() => _cloudOnly = true),
-              ),
-              const Spacer(),
-              TextButton.icon(
-                onPressed: () async {
-                  final summary =
-                      await ref.read(routeRepositoryProvider).syncWithCloud();
-                  if (context.mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(content: Text(summary.message ?? 'Sync finished')),
-                    );
-                  }
-                },
-                icon: const Icon(Icons.sync_rounded, size: 18),
-                label: const Text('Sync'),
-              ),
-            ],
-          ),
-        ),
-        Expanded(
+              Expanded(
           child: routesAsync.when(
             loading: () => const Center(child: CircularProgressIndicator()),
             error: (e, _) => Center(child: Text('Error loading routes: $e')),
@@ -132,7 +164,7 @@ class _RoutesLibraryScreenState extends ConsumerState<RoutesLibraryScreen> {
               }
 
               return ListView.separated(
-                padding: const EdgeInsets.all(16),
+                padding: const EdgeInsets.fromLTRB(20, 12, 20, 112),
                 itemCount: filtered.length,
                 separatorBuilder: (_, __) => const SizedBox(height: 12),
                 itemBuilder: (ctx, i) {
@@ -152,6 +184,9 @@ class _RoutesLibraryScreenState extends ConsumerState<RoutesLibraryScreen> {
           ),
         ),
       ],
+    ),
+    ),
+    ),
     );
   }
 
@@ -235,35 +270,20 @@ class _RouteCard extends StatelessWidget {
                 height: 78,
                 child: RouteMiniPreview(points: route.points),
               ),
-              const SizedBox(width: 14),
+              const SizedBox(width: 12),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            route.name,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 16,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                        ),
-                        Icon(
-                          route.storageMode == StorageMode.cloudSynced
-                              ? Icons.cloud_done_rounded
-                              : Icons.phone_android_rounded,
-                          size: 16,
-                          color: route.syncStatus == SyncStatus.synced
-                              ? const Color(0xFF38BDF8)
-                              : const Color(0xFF94A3B8),
-                        ),
-                      ],
+                    Text(
+                      route.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: RmTokens.textPrimary,
+                        fontSize: 16,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
                     const SizedBox(height: 4),
                     Text(
@@ -271,7 +291,7 @@ class _RouteCard extends StatelessWidget {
                       '${GeoMath.formatDuration(route.durationSeconds)} • '
                       '${route.waypoints.length} cues',
                       style: const TextStyle(
-                        color: Color(0xFF94A3B8),
+                        color: RmTokens.textSecondary,
                         fontSize: 12.5,
                       ),
                     ),
@@ -280,29 +300,41 @@ class _RouteCard extends StatelessWidget {
                       children: [
                         if (route.hasOfflineTiles)
                           const _MiniTag(
-                            text: 'Offline Map Ready',
-                            color: Color(0xFF10B981),
+                            text: 'Offline Ready',
+                            color: RmTokens.ok,
                           ),
                         if (route.hasOfflineTiles) const SizedBox(width: 6),
                         _MiniTag(
                           text: 'Used ${route.usageCount}x',
-                          color: const Color(0xFF64748B),
+                          color: RmTokens.textMuted,
                         ),
                       ],
                     ),
                   ],
                 ),
               ),
+              Icon(
+                route.storageMode == StorageMode.cloudSynced
+                    ? Icons.cloud_done_outlined
+                    : Icons.phone_android_outlined,
+                size: 16,
+                color: route.syncStatus == SyncStatus.synced
+                    ? RmTokens.iosBlue
+                    : RmTokens.textMuted,
+              ),
               IconButton(
                 tooltip: 'Delete route',
                 onPressed: onDelete,
                 icon: const Icon(
                   Icons.delete_outline_rounded,
-                  color: Colors.white54,
+                  color: RmTokens.textSecondary,
                   size: 20,
                 ),
               ),
-              const Icon(Icons.chevron_right_rounded, color: Colors.white38),
+              const Icon(
+                Icons.chevron_right_rounded,
+                color: RmTokens.textMuted,
+              ),
             ],
           ),
         ),

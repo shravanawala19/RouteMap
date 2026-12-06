@@ -210,7 +210,7 @@ class RecordScreen extends ConsumerWidget {
         Positioned(
           left: 16,
           right: 16,
-          bottom: 94,
+          bottom: 104,
           child: Center(
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 460),
@@ -259,7 +259,7 @@ class RecordScreen extends ConsumerWidget {
         ),
         const SizedBox(height: 4),
         const Text(
-          'Saves your exact GPS path offline so you can follow it again anytime.',
+          'Saves your exact GPS path offline for reuse anytime',
           style: TextStyle(
             color: RmTokens.textSecondary,
             fontSize: 13.5,

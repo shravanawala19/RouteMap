@@ -37,25 +37,9 @@ class _HomeShellState extends ConsumerState<HomeShell> {
 
   @override
   Widget build(BuildContext context) {
-    final isMapTab = _index == 0;
-
     return Scaffold(
       backgroundColor: RmTokens.bg,
       extendBody: true,
-      appBar: isMapTab
-          ? null
-          : AppBar(
-              titleSpacing: 20,
-              title: Text(
-                _index == 1 ? 'Saved Routes' : 'Settings',
-                style: const TextStyle(
-                  fontSize: 28,
-                  fontWeight: FontWeight.w700,
-                  letterSpacing: -0.6,
-                ),
-              ),
-              toolbarHeight: 68,
-            ),
       body: IndexedStack(
         index: _index,
         children: const [

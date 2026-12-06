@@ -40,16 +40,28 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     final settings = ref.watch(appSettingsProvider);
     final cloud = ref.watch(cloudSyncServiceProvider);
 
-    return Align(
-      alignment: Alignment.topCenter,
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 680),
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(20, 8, 20, 112),
-          children: [
-            _buildProfileHero(context, cloud),
-            const SizedBox(height: 24),
-            const _SectionTitle('Navigation & Offline Maps'),
+    return SafeArea(
+      bottom: false,
+      child: Align(
+        alignment: Alignment.topCenter,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 680),
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(20, 16, 20, 112),
+            children: [
+              const Text(
+                'Settings',
+                style: TextStyle(
+                  color: RmTokens.textPrimary,
+                  fontSize: 28,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: -0.6,
+                ),
+              ),
+              const SizedBox(height: 16),
+              _buildProfileHero(context, cloud),
+              const SizedBox(height: 24),
+              const _SectionTitle('Navigation and offline maps'),
             _SettingsGroup(
               children: [
                 _SettingsSwitchRow(
@@ -75,7 +87,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 ),
                 const _IndentedDivider(),
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
                   child: Column(
                     children: [
                       Row(
@@ -197,7 +209,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               ],
             ),
             const SizedBox(height: 24),
-            const _SectionTitle('Cloud & App'),
+            const _SectionTitle('Cloud and app'),
             _SettingsGroup(
               children: [
                 _SettingsSwitchRow(
@@ -253,6 +265,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           ],
         ),
       ),
+    ),
     );
   }
 
@@ -495,14 +508,13 @@ class _SectionTitle extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.only(bottom: 8, left: 12),
+      padding: const EdgeInsets.only(bottom: 8, left: 4),
       child: Text(
-        text.toUpperCase(),
+        text,
         style: const TextStyle(
-          color: RmTokens.textMuted,
-          fontSize: 12,
-          fontWeight: FontWeight.w600,
-          letterSpacing: 0.6,
+          color: RmTokens.textSecondary,
+          fontSize: 13,
+          fontWeight: FontWeight.w500,
         ),
       ),
     );
