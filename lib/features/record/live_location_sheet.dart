@@ -1,5 +1,6 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/providers/app_providers.dart';
 import '../../core/theme/rm_tokens.dart';
@@ -55,6 +56,8 @@ class _LiveLocationSheetState extends ConsumerState<LiveLocationSheet> {
   @override
   Widget build(BuildContext context) {
     final sessions = ref.watch(liveSessionsProvider).valueOrNull ?? const [];
+    final shareTokens =
+        ref.watch(myActiveShareTokensProvider).valueOrNull ?? const [];
     final myUid = ref.watch(cloudSyncServiceProvider).currentUserId;
     final liveService = ref.read(liveLocationServiceProvider);
 
@@ -108,8 +111,8 @@ class _LiveLocationSheetState extends ConsumerState<LiveLocationSheet> {
               controller: _emailCtrl,
               keyboardType: TextInputType.emailAddress,
               decoration: const InputDecoration(
-                labelText: 'Friend\'s Google or Apple email',
-                hintText: 'friend@gmail.com',
+                labelText: 'Friend\'s @username or email',
+                hintText: '@alex or friend@gmail.com',
                 prefixIcon: Icon(CupertinoIcons.person_add, size: 18),
               ),
             ),
@@ -140,6 +143,89 @@ class _LiveLocationSheetState extends ConsumerState<LiveLocationSheet> {
                 child: Text(_sending ? 'Sending…' : 'Send location request'),
               ),
             ),
+            const SizedBox(height: 10),
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
+                onPressed: () async {
+                  final url = await liveService.createShareLink();
+                  if (url == null) {
+                    setState(() {
+                      _message =
+                          'Sign in with Google or Apple first to create a live share link.';
+                      _isError = true;
+                    });
+                    return;
+                  }
+                  await Clipboard.setData(ClipboardData(text: url));
+                  if (mounted) {
+                    setState(() {
+                      _message = 'Live link copied: $url';
+                      _isError = false;
+                    });
+                  }
+                },
+                icon: const Icon(CupertinoIcons.link, size: 16),
+                label: const Text('Create & copy live location link'),
+              ),
+            ),
+
+            if (shareTokens.isNotEmpty) ...[
+              const SizedBox(height: 16),
+              const Text(
+                'Active live links',
+                style: TextStyle(
+                  color: RmTokens.textSecondary,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              const SizedBox(height: 8),
+              ...shareTokens.map((token) {
+                final url = 'https://routemap-eight.vercel.app/?share=$token';
+                return Card(
+                  margin: const EdgeInsets.only(bottom: 8),
+                  child: ListTile(
+                    dense: true,
+                    leading: const Icon(
+                      CupertinoIcons.link_circle_fill,
+                      color: RmTokens.ok,
+                    ),
+                    title: Text(
+                      url,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 12.5),
+                    ),
+                    trailing: Wrap(
+                      spacing: 4,
+                      children: [
+                        IconButton(
+                          tooltip: 'Copy link',
+                          icon: const Icon(Icons.copy, size: 16),
+                          onPressed: () async {
+                            await Clipboard.setData(ClipboardData(text: url));
+                            if (mounted) {
+                              setState(() {
+                                _message = 'Copied $url';
+                                _isError = false;
+                              });
+                            }
+                          },
+                        ),
+                        TextButton(
+                          onPressed: () => liveService.stopShareLink(token),
+                          child: const Text(
+                            'Stop',
+                            style: TextStyle(color: RmTokens.danger),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              }),
+            ],
 
             if (incoming.isNotEmpty) ...[
               const SizedBox(height: 20),

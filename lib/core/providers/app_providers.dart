@@ -40,25 +40,46 @@ final liveSessionsProvider = StreamProvider<List<LiveLocationSession>>((ref) {
   return ref.watch(liveLocationServiceProvider).watchMySessions();
 });
 
+final myActiveShareTokensProvider = StreamProvider<List<String>>((ref) {
+  return ref.watch(liveLocationServiceProvider).watchMyActiveShareTokens();
+});
+
+/// Reads `?share=<token>` from the browser URL (if opened via a live share link).
+final sharedLinkTokenProvider = Provider<String?>((ref) {
+  final token = Uri.base.queryParameters['share']?.trim();
+  return (token != null && token.isNotEmpty) ? token : null;
+});
+
+final sharedLinkPeerProvider = StreamProvider<LivePeerMarker?>((ref) {
+  final token = ref.watch(sharedLinkTokenProvider);
+  if (token == null) return Stream.value(null);
+  return ref.watch(liveLocationServiceProvider).watchSharedLinkMarker(token);
+});
+
 final livePeersProvider = Provider<List<LivePeerMarker>>((ref) {
   final sessions = ref.watch(liveSessionsProvider).valueOrNull ?? const [];
+  final sharedPeer = ref.watch(sharedLinkPeerProvider).valueOrNull;
   final myUid = ref.watch(cloudSyncServiceProvider).currentUserId;
-  if (myUid == null) return const [];
 
   final peers = <LivePeerMarker>[];
-  for (final s in sessions) {
-    final loc = s.peerLocationFor(myUid);
-    if (loc != null) {
-      peers.add(
-        LivePeerMarker(
-          sessionId: s.id,
-          name: s.peerName(myUid),
-          latitude: loc.latitude,
-          longitude: loc.longitude,
-          heading: loc.heading,
-        ),
-      );
+  if (myUid != null) {
+    for (final s in sessions) {
+      final loc = s.peerLocationFor(myUid);
+      if (loc != null) {
+        peers.add(
+          LivePeerMarker(
+            sessionId: s.id,
+            name: s.peerName(myUid),
+            latitude: loc.latitude,
+            longitude: loc.longitude,
+            heading: loc.heading,
+          ),
+        );
+      }
     }
+  }
+  if (sharedPeer != null) {
+    peers.add(sharedPeer);
   }
   return peers;
 });

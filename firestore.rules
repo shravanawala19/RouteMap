@@ -5,10 +5,20 @@ service cloud.firestore {
       allow read, write: if request.auth != null && request.auth.uid == userId;
     }
 
-    // Discoverable user profiles by email for live location requests
+    // Discoverable user profiles by email or username
     match /user_profiles/{userId} {
       allow read: if request.auth != null;
       allow write: if request.auth != null && request.auth.uid == userId;
+    }
+
+    // Atomic unique username registry
+    match /usernames/{uname} {
+      allow read: if request.auth != null;
+      allow create: if request.auth != null &&
+        !exists(/databases/$(database)/documents/usernames/$(uname)) &&
+        request.resource.data.uid == request.auth.uid;
+      allow delete: if request.auth != null &&
+        resource.data.uid == request.auth.uid;
     }
 
     // Mutual / one-way live location sharing sessions
@@ -19,6 +29,15 @@ service cloud.firestore {
         resource.data.fromUid == request.auth.uid ||
         resource.data.toUid == request.auth.uid
       );
+    }
+
+    // Shareable live location links (readable by anyone with the link token)
+    match /live_share_links/{token} {
+      allow read: if true;
+      allow create: if request.auth != null &&
+        request.resource.data.ownerUid == request.auth.uid;
+      allow update, delete: if request.auth != null &&
+        resource.data.ownerUid == request.auth.uid;
     }
   }
 }

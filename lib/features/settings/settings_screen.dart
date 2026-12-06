@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/providers/app_providers.dart';
 import '../../core/theme/rm_tokens.dart';
+import '../auth/username_setup_screen.dart';
 import '../onboarding/onboarding_screen.dart';
 
 class SettingsScreen extends ConsumerStatefulWidget {
@@ -149,6 +150,20 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           children: [
             TextButton(
               onPressed: () async {
+                final cur =
+                    await ref.read(liveLocationServiceProvider).getMyUsername();
+                if (context.mounted) {
+                  await Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => UsernameSetupScreen(initialUsername: cur),
+                    ),
+                  );
+                }
+              },
+              child: const Text('@user'),
+            ),
+            TextButton(
+              onPressed: () async {
                 final summary =
                     await ref.read(routeRepositoryProvider).syncWithCloud();
                 if (context.mounted) {
@@ -232,6 +247,13 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         : await service.signInWithGoogle();
     if (err == null) {
       await ref.read(routeRepositoryProvider).syncWithCloud();
+      final uname =
+          await ref.read(liveLocationServiceProvider).getMyUsername();
+      if (uname == null && mounted) {
+        await Navigator.of(context).push(
+          MaterialPageRoute(builder: (_) => const UsernameSetupScreen()),
+        );
+      }
       if (mounted) setState(() {});
     } else if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(

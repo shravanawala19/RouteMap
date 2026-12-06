@@ -18,6 +18,100 @@ class LiveLocationService {
 
   StreamSubscription<Position>? _broadcastSub;
   final Set<String> _activeBroadcastSessionIds = {};
+  final Set<String> _activeShareLinkTokens = {};
+
+  static final _usernameRegex = RegExp(r'^[a-z0-9_]{3,20}$');
+
+  static String normalizeUsername(String raw) {
+    var s = raw.trim().toLowerCase();
+    if (s.startsWith('@')) s = s.substring(1);
+    return s;
+  }
+
+  static bool isValidUsername(String raw) =>
+      _usernameRegex.hasMatch(normalizeUsername(raw));
+
+  Future<String?> getMyUsername() async {
+    if (!await _cloudSync.tryInitialize()) return null;
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null || user.isAnonymous) return null;
+    final snap = await FirebaseFirestore.instance
+        .collection('user_profiles')
+        .doc(user.uid)
+        .get();
+    final uname = snap.data()?['username'] as String?;
+    return (uname != null && uname.isNotEmpty) ? uname : null;
+  }
+
+  Future<bool> isUsernameAvailable(String raw) async {
+    final clean = normalizeUsername(raw);
+    if (!isValidUsername(clean)) return false;
+    if (!await _cloudSync.tryInitialize()) return false;
+    final doc = await FirebaseFirestore.instance
+        .collection('usernames')
+        .doc(clean)
+        .get();
+    return !doc.exists;
+  }
+
+  /// Atomically claims a unique username for the signed-in user.
+  /// Returns null on success, or a human-readable error message.
+  Future<String?> claimUsername(String raw) async {
+    final clean = normalizeUsername(raw);
+    if (!isValidUsername(clean)) {
+      return 'Use 3–20 lowercase letters, numbers, or underscores.';
+    }
+    if (!await _cloudSync.tryInitialize()) {
+      return 'Firebase is not connected yet.';
+    }
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null || user.isAnonymous) {
+      return 'Sign in with Google or Apple first.';
+    }
+
+    final db = FirebaseFirestore.instance;
+    final unameRef = db.collection('usernames').doc(clean);
+    final profileRef = db.collection('user_profiles').doc(user.uid);
+
+    try {
+      await db.runTransaction((tx) async {
+        final existing = await tx.get(unameRef);
+        if (existing.exists && existing.data()?['uid'] != user.uid) {
+          throw StateError('TAKEN');
+        }
+        final profileSnap = await tx.get(profileRef);
+        final oldUsername = profileSnap.data()?['username'] as String?;
+        if (oldUsername != null &&
+            oldUsername.isNotEmpty &&
+            oldUsername != clean) {
+          tx.delete(db.collection('usernames').doc(oldUsername));
+        }
+        tx.set(unameRef, {
+          'uid': user.uid,
+          'createdAtMs': DateTime.now().millisecondsSinceEpoch,
+        });
+        tx.set(
+          profileRef,
+          {
+            'uid': user.uid,
+            'email': (user.email ?? '').trim().toLowerCase(),
+            'displayName': user.displayName ?? clean,
+            'username': clean,
+            'updatedAtMs': DateTime.now().millisecondsSinceEpoch,
+          },
+          SetOptions(merge: true),
+        );
+      });
+      return null;
+    } on StateError catch (e) {
+      if (e.message == 'TAKEN') {
+        return '@$clean is already taken. Try another username.';
+      }
+      return 'Could not claim username.';
+    } catch (e) {
+      return 'Could not save username: $e';
+    }
+  }
 
   /// Publishes the signed-in user's profile so friends can find them by email.
   Future<void> syncMyProfile() async {
@@ -104,7 +198,7 @@ class LiveLocationService {
     }
   }
 
-  /// User 1 sends a live location request to User 2 by email.
+  /// User 1 sends a live location request to User 2 by `@username` or email.
   /// User 1 can also choose [shareMineToo] so User 2 sees User 1 live too.
   Future<String?> sendLocationRequest({
     required String targetEmail,
@@ -118,33 +212,60 @@ class LiveLocationService {
       return 'Please sign in with Google or Apple in Settings first.';
     }
 
-    final cleanEmail = targetEmail.trim().toLowerCase();
-    if (cleanEmail.isEmpty) return 'Enter a valid email address.';
-    if (cleanEmail == me.email?.toLowerCase()) {
-      return 'You cannot send a location request to yourself.';
-    }
+    final rawInput = targetEmail.trim().toLowerCase();
+    if (rawInput.isEmpty) return 'Enter a @username or email address.';
 
     final db = FirebaseFirestore.instance;
-    final query = await db
-        .collection('user_profiles')
-        .where('email', isEqualTo: cleanEmail)
-        .limit(1)
-        .get();
+    Map<String, dynamic>? target;
 
-    if (query.docs.isEmpty) {
-      return 'No RouteMap user found for $cleanEmail. Ask them to sign in once first.';
+    final looksLikeEmail =
+        rawInput.contains('@') && rawInput.split('@').last.contains('.');
+    if (looksLikeEmail) {
+      if (rawInput == me.email?.toLowerCase()) {
+        return 'You cannot send a location request to yourself.';
+      }
+      final query = await db
+          .collection('user_profiles')
+          .where('email', isEqualTo: rawInput)
+          .limit(1)
+          .get();
+      if (query.docs.isNotEmpty) {
+        target = query.docs.first.data();
+      }
+    } else {
+      final cleanUname = normalizeUsername(rawInput);
+      final unameDoc = await db.collection('usernames').doc(cleanUname).get();
+      if (unameDoc.exists) {
+        final targetUid = unameDoc.data()?['uid'] as String?;
+        if (targetUid == me.uid) {
+          return 'You cannot send a location request to yourself.';
+        }
+        if (targetUid != null) {
+          final prof =
+              await db.collection('user_profiles').doc(targetUid).get();
+          target = prof.data();
+        }
+      }
     }
 
-    final target = query.docs.first.data();
+    if (target == null) {
+      return 'No RouteMap user found for "$rawInput". Ask them to sign in and pick a username first.';
+    }
+
+    final myUname = await getMyUsername();
     final sessionId = _uuid.v4();
     final session = LiveLocationSession(
       id: sessionId,
       fromUid: me.uid,
-      fromName: me.displayName ?? me.email?.split('@').first ?? 'User',
+      fromName: myUname != null
+          ? '@$myUname'
+          : (me.displayName ?? me.email?.split('@').first ?? 'User'),
       fromEmail: me.email ?? '',
       toUid: '${target['uid']}',
-      toName: '${target['displayName'] ?? cleanEmail}',
-      toEmail: cleanEmail,
+      toName: (target['username'] as String?)?.isNotEmpty == true
+          ? '@${target['username']}'
+          : '${target['displayName'] ?? rawInput}',
+      toEmail: '${target['email'] ?? ''}',
       status: LiveSessionStatus.pending,
       fromSharing: shareMineToo,
       toSharing: false,
@@ -209,6 +330,105 @@ class LiveLocationService {
     });
   }
 
+  /// Creates a shareable live location URL (`?share=<token>`) and begins
+  /// broadcasting the user's live GPS to it.
+  Future<String?> createShareLink() async {
+    if (!await _cloudSync.tryInitialize()) return null;
+    final me = FirebaseAuth.instance.currentUser;
+    if (me == null || me.isAnonymous) return null;
+
+    final myUname = await getMyUsername();
+    final token = _uuid.v4().replaceAll('-', '').substring(0, 12);
+    await FirebaseFirestore.instance
+        .collection('live_share_links')
+        .doc(token)
+        .set({
+      'token': token,
+      'ownerUid': me.uid,
+      'ownerName': myUname != null
+          ? '@$myUname'
+          : (me.displayName ?? me.email?.split('@').first ?? 'User'),
+      'active': true,
+      'createdAtMs': DateTime.now().millisecondsSinceEpoch,
+    });
+
+    _activeShareLinkTokens.add(token);
+    if (_broadcastSub == null) {
+      _startBroadcast(me.uid, const []);
+    }
+
+    final base = kIsWeb && Uri.base.scheme.startsWith('http')
+        ? Uri.base.origin
+        : 'https://routemap-eight.vercel.app';
+    return '$base/?share=$token';
+  }
+
+  Future<void> stopShareLink(String token) async {
+    _activeShareLinkTokens.remove(token);
+    if (!_cloudSync.isAvailable) return;
+    await FirebaseFirestore.instance
+        .collection('live_share_links')
+        .doc(token)
+        .update({'active': false});
+    if (_activeBroadcastSessionIds.isEmpty && _activeShareLinkTokens.isEmpty) {
+      _stopBroadcast();
+    }
+  }
+
+  Stream<List<String>> watchMyActiveShareTokens() async* {
+    if (!await _cloudSync.tryInitialize()) {
+      yield const [];
+      return;
+    }
+    await for (final user in FirebaseAuth.instance.authStateChanges()) {
+      if (user == null || user.isAnonymous) {
+        yield const [];
+        continue;
+      }
+      yield* FirebaseFirestore.instance
+          .collection('live_share_links')
+          .where('ownerUid', isEqualTo: user.uid)
+          .where('active', isEqualTo: true)
+          .snapshots()
+          .map((snap) {
+        final tokens = snap.docs.map((d) => d.id).toList();
+        _activeShareLinkTokens
+          ..clear()
+          ..addAll(tokens);
+        if (tokens.isNotEmpty && _broadcastSub == null) {
+          _startBroadcast(user.uid, const []);
+        }
+        return tokens;
+      });
+    }
+  }
+
+  /// Watches a shared `?share=<token>` link in real time (works even without login).
+  Stream<LivePeerMarker?> watchSharedLinkMarker(String token) async* {
+    if (!await _cloudSync.tryInitialize()) {
+      yield null;
+      return;
+    }
+    yield* FirebaseFirestore.instance
+        .collection('live_share_links')
+        .doc(token)
+        .snapshots()
+        .map((snap) {
+      final data = snap.data();
+      if (data == null || data['active'] != true) return null;
+      final loc = data['location'] as Map<String, dynamic>?;
+      if (loc == null) return null;
+      final coord = LivePeerCoordinate.fromMap(loc);
+      return LivePeerMarker(
+        sessionId: 'link_$token',
+        name: '${data['ownerName'] ?? 'Live'} (Link)',
+        latitude: coord.latitude,
+        longitude: coord.longitude,
+        heading: coord.heading,
+      );
+    });
+  }
+
   void _syncBroadcastTargets(
     String myUid,
     List<LiveLocationSession> sessions,
@@ -223,7 +443,7 @@ class LiveLocationService {
       ..clear()
       ..addAll(needed);
 
-    if (needed.isEmpty) {
+    if (needed.isEmpty && _activeShareLinkTokens.isEmpty) {
       _stopBroadcast();
     } else if (_broadcastSub == null) {
       _startBroadcast(myUid, sessions);
@@ -269,7 +489,9 @@ class LiveLocationService {
     Position pos,
     List<LiveLocationSession>? cached,
   ) async {
-    if (_activeBroadcastSessionIds.isEmpty) return;
+    if (_activeBroadcastSessionIds.isEmpty && _activeShareLinkTokens.isEmpty) {
+      return;
+    }
     final db = FirebaseFirestore.instance;
     final coord = LivePeerCoordinate(
       latitude: pos.latitude,
@@ -296,6 +518,15 @@ class LiveLocationService {
         }
         await docRef.update({
           isFrom ? 'fromLocation' : 'toLocation': coord,
+          'updatedAtMs': DateTime.now().millisecondsSinceEpoch,
+        });
+      } catch (_) {}
+    }
+
+    for (final token in _activeShareLinkTokens.toList()) {
+      try {
+        await db.collection('live_share_links').doc(token).update({
+          'location': coord,
           'updatedAtMs': DateTime.now().millisecondsSinceEpoch,
         });
       } catch (_) {}

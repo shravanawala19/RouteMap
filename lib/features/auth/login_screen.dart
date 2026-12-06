@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/providers/app_providers.dart';
 import '../../core/theme/rm_tokens.dart';
+import 'username_setup_screen.dart';
 
 /// Post-onboarding sign-in screen offering Google OAuth, Apple OAuth,
 /// or continuing locally as a Guest.
@@ -28,7 +29,20 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
         : await service.signInWithGoogle();
     if (err == null) {
       await ref.read(routeRepositoryProvider).syncWithCloud();
-      if (mounted) Navigator.of(context).pop();
+      final existingUname =
+          await ref.read(liveLocationServiceProvider).getMyUsername();
+      if (mounted) {
+        if (existingUname == null) {
+          await Navigator.of(context).pushReplacement(
+            MaterialPageRoute(
+              fullscreenDialog: true,
+              builder: (_) => const UsernameSetupScreen(),
+            ),
+          );
+        } else {
+          Navigator.of(context).pop();
+        }
+      }
     } else if (mounted) {
       setState(() {
         _busy = false;

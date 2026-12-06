@@ -2,6 +2,7 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:routemap/core/audio/voice_guidance_service.dart';
 import 'package:routemap/data/cloud/cloud_sync_service.dart';
+import 'package:routemap/data/cloud/live_location_service.dart';
 import 'package:routemap/data/local/local_database.dart';
 import 'package:routemap/data/repositories/route_repository.dart';
 import 'package:routemap/domain/models/live_location_session.dart';
@@ -117,6 +118,12 @@ void main() {
     );
     expect(session.peerLocationFor('uid-alice')?.latitude, 12.9756);
     expect(session.peerLocationFor('uid-bob')?.latitude, 12.9716);
+
+    // Unique username normalization & validation
+    expect(LiveLocationService.normalizeUsername(' @Shravan_19 '), 'shravan_19');
+    expect(LiveLocationService.isValidUsername('@shravan_19'), isTrue);
+    expect(LiveLocationService.isValidUsername('ab'), isFalse);
+    expect(LiveLocationService.isValidUsername('bad name!'), isFalse);
 
     await db.close();
   });
