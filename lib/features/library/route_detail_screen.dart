@@ -8,6 +8,7 @@ import '../../core/geo/geo_math.dart';
 import '../../core/providers/app_providers.dart';
 import '../../core/theme/rm_tokens.dart';
 import '../../data/map/offline_tile_provider.dart';
+import '../../data/map/web_file_download.dart';
 import '../../domain/models/saved_route.dart';
 import '../../shared/widgets/hybrid_route_map.dart';
 import '../navigate/active_navigation_screen.dart';
@@ -278,12 +279,17 @@ class _RouteDetailScreenState extends ConsumerState<RouteDetailScreen> {
 
   Future<void> _exportGpx() async {
     final gpx = GeoMath.exportToGpx(_route);
+    final safeName = _route.name.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '_');
     if (kIsWeb) {
-      await SharePlus.instance.share(ShareParams(text: gpx, title: '${_route.name}.gpx'));
+      await downloadTextFileWeb('$safeName.gpx', gpx);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Downloaded $safeName.gpx')),
+        );
+      }
       return;
     }
     final dir = await getTemporaryDirectory();
-    final safeName = _route.name.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '_');
     final file = File('${dir.path}/$safeName.gpx');
     await file.writeAsString(gpx);
     await SharePlus.instance.share(
