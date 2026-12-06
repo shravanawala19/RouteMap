@@ -8,6 +8,7 @@ import 'package:sqflite/sqflite.dart';
 import '../../domain/models/route_point.dart';
 import '../../domain/models/route_waypoint.dart';
 import '../../domain/models/saved_route.dart';
+import '../map/web_tile_cache.dart';
 
 /// Offline-first SQLite database storing:
 /// 1. Saved routes (metadata, tags, local/cloud sync flags)
@@ -277,7 +278,9 @@ class LocalDatabase {
   // --- Offline Map Tile Cache ---
 
   Future<Uint8List?> getCachedTile(String key) async {
-    if (kIsWeb) return _webTileCache[key];
+    if (kIsWeb) {
+      return _webTileCache[key] ?? await getWebCachedTile(key);
+    }
     final db = await database;
     final rows = await db.query(
       'cached_tiles',
@@ -292,6 +295,7 @@ class LocalDatabase {
   Future<void> putCachedTile(String key, Uint8List bytes) async {
     if (kIsWeb) {
       _webTileCache[key] = bytes;
+      await putWebCachedTile(key, bytes);
       return;
     }
     final db = await database;
@@ -307,7 +311,10 @@ class LocalDatabase {
   }
 
   Future<int> getCachedTileCount() async {
-    if (kIsWeb) return _webTileCache.length;
+    if (kIsWeb) {
+      final count = await getWebCachedTileCount();
+      return count > 0 ? count : _webTileCache.length;
+    }
     final db = await database;
     final res = await db.rawQuery('SELECT COUNT(*) as c FROM cached_tiles');
     return (res.first['c'] as num?)?.toInt() ?? 0;
@@ -316,6 +323,7 @@ class LocalDatabase {
   Future<void> clearCachedTiles() async {
     if (kIsWeb) {
       _webTileCache.clear();
+      await clearWebCachedTiles();
       return;
     }
     final db = await database;

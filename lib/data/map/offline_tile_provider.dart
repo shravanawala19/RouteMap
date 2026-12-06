@@ -81,10 +81,14 @@ class SqliteCachingTileProvider extends TileProvider {
         }
         final url = 'https://tile.openstreetmap.org/$z/$x/$y.png';
         try {
-          final resp = await client.get(
-            Uri.parse(url),
-            headers: const {'User-Agent': 'RouteMapApp/1.0 (offline-navigation)'},
-          ).timeout(const Duration(seconds: 6));
+          final resp = await client
+              .get(
+                Uri.parse(url),
+                headers: kIsWeb
+                    ? null
+                    : const {'User-Agent': 'RouteMapApp/1.0 (offline-navigation)'},
+              )
+              .timeout(const Duration(seconds: 6));
           if (resp.statusCode == 200 && resp.bodyBytes.isNotEmpty) {
             await localDatabase.putCachedTile(key, resp.bodyBytes);
             downloaded++;
@@ -165,10 +169,14 @@ class _SqliteCachedTileImage extends ImageProvider<_SqliteCachedTileImage> {
         return await decode(buffer);
       }
 
-      final resp = await httpClient.get(
-        Uri.parse(url),
-        headers: const {'User-Agent': 'RouteMapApp/1.0 (offline-navigation)'},
-      ).timeout(const Duration(seconds: 6));
+      final resp = await httpClient
+          .get(
+            Uri.parse(url),
+            headers: kIsWeb
+                ? null
+                : const {'User-Agent': 'RouteMapApp/1.0 (offline-navigation)'},
+          )
+          .timeout(const Duration(seconds: 6));
 
       if (resp.statusCode == 200 && resp.bodyBytes.isNotEmpty) {
         await localDatabase.putCachedTile(tileKey, resp.bodyBytes);

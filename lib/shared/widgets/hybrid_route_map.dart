@@ -447,9 +447,7 @@ class _HybridRouteMapState extends ConsumerState<HybridRouteMap> {
         children: [
           fm.TileLayer(
             urlTemplate: SqliteCachingTileProvider.osmTemplate,
-            tileProvider: kIsWeb
-                ? fm.NetworkTileProvider()
-                : SqliteCachingTileProvider(localDatabase: db),
+            tileProvider: SqliteCachingTileProvider(localDatabase: db),
             userAgentPackageName: 'com.routemap.routemap',
           ),
           fm.PolylineLayer(polylines: polylines),
