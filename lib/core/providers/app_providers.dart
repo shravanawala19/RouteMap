@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geolocator/geolocator.dart';
 import '../../data/cloud/cloud_sync_service.dart';
 import '../../data/local/local_database.dart';
+import '../../data/navigation/standard_routing_service.dart';
 import '../../data/repositories/route_repository.dart';
 import '../../domain/models/saved_route.dart';
 import '../../features/navigate/route_navigation_controller.dart';
@@ -19,6 +20,10 @@ final localDatabaseProvider = Provider<LocalDatabase>((ref) {
 
 final cloudSyncServiceProvider = Provider<CloudSyncService>((ref) {
   return CloudSyncService();
+});
+
+final standardRoutingProvider = Provider<StandardRoutingService>((ref) {
+  return StandardRoutingService();
 });
 
 final routeRepositoryProvider = Provider<RouteRepository>((ref) {

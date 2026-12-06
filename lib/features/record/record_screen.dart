@@ -11,6 +11,7 @@ import '../../data/map/offline_tile_provider.dart';
 import '../../domain/models/route_waypoint.dart';
 import '../../domain/models/saved_route.dart';
 import '../../shared/widgets/hybrid_route_map.dart';
+import 'destination_search_sheet.dart';
 import 'route_recorder_controller.dart';
 
 class RecordScreen extends ConsumerWidget {
@@ -42,55 +43,101 @@ class RecordScreen extends ConsumerWidget {
           ),
         ),
 
-        // Floating Apple Maps-style Liquid Glass GPS status pill
+        // Floating Apple Maps-style Liquid Glass GPS status pill + Search trigger
         Positioned(
           left: 16,
           top: topInset + 14,
-          child: RmTokens.glass(
-            radius: 22,
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Container(
-                  width: 8,
-                  height: 8,
-                  decoration: BoxDecoration(
-                    color: rec.status == RecordingStatus.recording
-                        ? RmTokens.accent
-                        : userLat != null
-                            ? RmTokens.ok
-                            : isOnline
-                                ? RmTokens.iosBlue
-                                : RmTokens.warn,
-                    shape: BoxShape.circle,
-                  ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              RmTokens.glass(
+                radius: 22,
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      width: 8,
+                      height: 8,
+                      decoration: BoxDecoration(
+                        color: rec.status == RecordingStatus.recording
+                            ? RmTokens.accent
+                            : userLat != null
+                                ? RmTokens.ok
+                                : isOnline
+                                    ? RmTokens.iosBlue
+                                    : RmTokens.warn,
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Text(
+                      rec.status == RecordingStatus.recording
+                          ? 'Recording'
+                          : userLat != null
+                              ? 'Location live'
+                              : isOnline
+                                  ? 'Locating GPS…'
+                                  : 'Offline GPS',
+                      style: const TextStyle(
+                        color: RmTokens.textPrimary,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        letterSpacing: -0.2,
+                      ),
+                    ),
+                    if (rec.currentAccuracyMeters > 0) ...[
+                      const SizedBox(width: 8),
+                      Text(
+                        '±${rec.currentAccuracyMeters.round()}m',
+                        style: RmTokens.monoMeta,
+                      ),
+                    ],
+                  ],
                 ),
+              ),
+              if (rec.status == RecordingStatus.idle) ...[
                 const SizedBox(width: 8),
-                Text(
-                  rec.status == RecordingStatus.recording
-                      ? 'Recording'
-                      : userLat != null
-                          ? 'Location live'
-                          : isOnline
-                              ? 'Locating GPS…'
-                              : 'Offline GPS',
-                  style: const TextStyle(
-                    color: RmTokens.textPrimary,
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                    letterSpacing: -0.2,
+                Semantics(
+                  button: true,
+                  label: 'Search destination',
+                  child: GestureDetector(
+                    onTap: () => _openDestinationSearch(
+                      context,
+                      userLat ?? 12.9716,
+                      userLng ?? 77.5946,
+                    ),
+                    child: RmTokens.glass(
+                      radius: 22,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 10,
+                      ),
+                      child: const Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            CupertinoIcons.search,
+                            size: 15,
+                            color: RmTokens.iosBlue,
+                          ),
+                          SizedBox(width: 6),
+                          Text(
+                            'Navigate to…',
+                            style: TextStyle(
+                              color: RmTokens.textPrimary,
+                              fontSize: 13,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
                   ),
                 ),
-                if (rec.currentAccuracyMeters > 0) ...[
-                  const SizedBox(width: 8),
-                  Text(
-                    '±${rec.currentAccuracyMeters.round()}m',
-                    style: RmTokens.monoMeta,
-                  ),
-                ],
               ],
-            ),
+            ],
           ),
         ),
 
@@ -276,6 +323,26 @@ class RecordScreen extends ConsumerWidget {
           ],
         ),
       ],
+    );
+  }
+
+  Future<void> _openDestinationSearch(
+    BuildContext context,
+    double startLat,
+    double startLng,
+  ) async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: RmTokens.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(RmTokens.rPanel)),
+      ),
+      builder: (_) => DestinationSearchSheet(
+        startLat: startLat,
+        startLng: startLng,
+        onPreviewRoute: (_) {},
+      ),
     );
   }
 
