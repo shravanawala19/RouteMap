@@ -7,6 +7,7 @@ import '../../core/providers/app_providers.dart';
 import '../../core/theme/rm_tokens.dart';
 import '../../domain/models/saved_route.dart';
 import '../../shared/widgets/hybrid_route_map.dart';
+import 'route_navigation_controller.dart';
 
 class ActiveNavigationScreen extends ConsumerStatefulWidget {
   const ActiveNavigationScreen({
@@ -218,17 +219,45 @@ class _ActiveNavigationScreenState
                                   '${(nav.currentSpeedMps * 3.6).toStringAsFixed(1)} km/h',
                             ),
                             FilledButton(
-                              onPressed: () async {
-                                await ref
-                                    .read(routeNavigationProvider.notifier)
-                                    .stopNavigation();
-                                if (context.mounted) Navigator.of(context).pop();
-                              },
+                              onPressed: () => _handleEndNavigation(context, nav),
                               style: FilledButton.styleFrom(
                                 backgroundColor: RmTokens.danger,
                                 foregroundColor: Colors.white,
                               ),
                               child: const Text('End'),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 10),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: OutlinedButton.icon(
+                                onPressed: () => ref
+                                    .read(routeNavigationProvider.notifier)
+                                    .toggleTripMapping(),
+                                icon: Icon(
+                                  nav.isMappingTrip
+                                      ? Icons.radio_button_checked
+                                      : Icons.add_road_rounded,
+                                  size: 16,
+                                  color: nav.isMappingTrip
+                                      ? RmTokens.accent
+                                      : RmTokens.textPrimary,
+                                ),
+                                label: Text(
+                                  nav.isMappingTrip
+                                      ? 'Mapping (${GeoMath.formatDistance(nav.mappedDistanceMeters)})'
+                                      : 'Map path while navigating',
+                                ),
+                                style: OutlinedButton.styleFrom(
+                                  side: BorderSide(
+                                    color: nav.isMappingTrip
+                                        ? RmTokens.accent
+                                        : RmTokens.borderStrong,
+                                  ),
+                                ),
+                              ),
                             ),
                           ],
                         ),
@@ -264,6 +293,56 @@ class _ActiveNavigationScreenState
         ),
       ),
     );
+  }
+  Future<void> _handleEndNavigation(
+    BuildContext context,
+    NavigationState nav,
+  ) async {
+    final ctrl = ref.read(routeNavigationProvider.notifier);
+    if (nav.mappedPoints.length >= 2) {
+      final nameCtrl = TextEditingController(
+        text: 'Mapped ${nav.activeRoute?.name ?? 'Shortcut'}',
+      );
+      final save = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Save mapped path?'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'You mapped ${GeoMath.formatDistance(nav.mappedDistanceMeters)} (${nav.mappedPoints.length} points) during this trip.',
+                style: const TextStyle(fontSize: 13),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: nameCtrl,
+                decoration: const InputDecoration(labelText: 'Route name'),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('Discard'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(ctx).pop(true),
+              child: const Text('Save route'),
+            ),
+          ],
+        ),
+      );
+      if (save == true) {
+        final mapped = ctrl.buildMappedRoute(name: nameCtrl.text);
+        if (mapped != null) {
+          await ref.read(routeRepositoryProvider).saveRoute(mapped);
+        }
+      }
+    }
+    await ctrl.stopNavigation();
+    if (context.mounted) Navigator.of(context).pop();
   }
 }
 

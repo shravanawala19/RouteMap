@@ -132,6 +132,16 @@ void main() {
     expect(nav.state.isOffRoute, isFalse);
     expect(nav.state.hasArrived, isTrue);
 
+    // Map path while navigating
+    nav.toggleTripMapping();
+    expect(nav.state.isMappingTrip, isTrue);
+    nav.processLocationUpdate(latitude: 12.9715, longitude: 77.5905);
+    expect(nav.state.mappedPoints.length, 2);
+    final mapped = nav.buildMappedRoute(name: 'Detour Shortcut');
+    expect(mapped, isNotNull);
+    expect(mapped!.name, 'Detour Shortcut');
+    expect(mapped.totalDistanceMeters, greaterThan(50));
+
     await nav.stopNavigation();
   });
 }

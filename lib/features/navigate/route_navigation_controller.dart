@@ -6,6 +6,7 @@ import 'package:flutter/services.dart' show HapticFeedback;
 import 'package:flutter_compass/flutter_compass.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geolocator/geolocator.dart';
+import 'package:uuid/uuid.dart';
 import '../../core/audio/voice_guidance_service.dart';
 import '../../core/geo/geo_math.dart';
 import '../../domain/models/route_point.dart';
@@ -38,6 +39,9 @@ class NavigationState extends Equatable {
     this.hasArrived = false,
     this.voiceMuted = false,
     this.statusBanner = 'Waiting for GPS lock...',
+    this.isMappingTrip = false,
+    this.mappedPoints = const [],
+    this.mappedDistanceMeters = 0.0,
   });
 
   final SavedRoute? activeRoute;
@@ -64,6 +68,9 @@ class NavigationState extends Equatable {
   final bool hasArrived;
   final bool voiceMuted;
   final String statusBanner;
+  final bool isMappingTrip;
+  final List<RoutePoint> mappedPoints;
+  final double mappedDistanceMeters;
 
   double get progressFraction {
     final total = activeRoute?.totalDistanceMeters ?? 0;
@@ -111,6 +118,9 @@ class NavigationState extends Equatable {
     bool? hasArrived,
     bool? voiceMuted,
     String? statusBanner,
+    bool? isMappingTrip,
+    List<RoutePoint>? mappedPoints,
+    double? mappedDistanceMeters,
   }) {
     return NavigationState(
       activeRoute: activeRoute ?? this.activeRoute,
@@ -145,6 +155,9 @@ class NavigationState extends Equatable {
       hasArrived: hasArrived ?? this.hasArrived,
       voiceMuted: voiceMuted ?? this.voiceMuted,
       statusBanner: statusBanner ?? this.statusBanner,
+      isMappingTrip: isMappingTrip ?? this.isMappingTrip,
+      mappedPoints: mappedPoints ?? this.mappedPoints,
+      mappedDistanceMeters: mappedDistanceMeters ?? this.mappedDistanceMeters,
     );
   }
 
@@ -174,6 +187,9 @@ class NavigationState extends Equatable {
         hasArrived,
         voiceMuted,
         statusBanner,
+        isMappingTrip,
+        mappedPoints,
+        mappedDistanceMeters,
       ];
 }
 
@@ -190,6 +206,7 @@ class RouteNavigationController extends StateNotifier<NavigationState> {
 
   final VoiceGuidanceService _voiceService;
   double _offRouteThresholdMeters;
+  static const _uuid = Uuid();
 
   StreamSubscription<Position>? _posSub;
   StreamSubscription<CompassEvent>? _compassSub;
@@ -292,6 +309,58 @@ class RouteNavigationController extends StateNotifier<NavigationState> {
     state = state.copyWith(simulateOffRoute: !state.simulateOffRoute);
   }
 
+  /// Toggles live route mapping (recording the user's actual path) while
+  /// navigation is active.
+  void toggleTripMapping() {
+    final next = !state.isMappingTrip;
+    state = state.copyWith(isMappingTrip: next);
+    if (next && state.currentLat != null && state.currentLng != null) {
+      _appendMappedPoint(
+        latitude: state.currentLat!,
+        longitude: state.currentLng!,
+        speedMps: state.currentSpeedMps,
+        heading: state.userHeadingDegrees,
+        accuracy: state.gpsAccuracyMeters,
+      );
+    }
+  }
+
+  /// Builds a [SavedRoute] from the breadcrumbs recorded during navigation.
+  SavedRoute? buildMappedRoute({
+    String? name,
+    StorageMode storageMode = StorageMode.localOnly,
+  }) {
+    final pts = state.mappedPoints;
+    if (pts.length < 2) return null;
+    final turns = GeoMath.detectTurnWaypoints(pts);
+    final now = DateTime.now();
+    final durationSec =
+        ((pts.last.timestampMs - pts.first.timestampMs) / 1000)
+            .round()
+            .clamp(0, 86400 * 7);
+    final routeName = (name != null && name.trim().isNotEmpty)
+        ? name.trim()
+        : 'Mapped ${state.activeRoute?.name ?? 'Trip'}';
+
+    return SavedRoute(
+      id: _uuid.v4(),
+      name: routeName,
+      description: 'Mapped while navigating',
+      tags: const ['Shortcut', 'Mapped'],
+      storageMode: storageMode,
+      syncStatus: storageMode == StorageMode.cloudSynced
+          ? SyncStatus.pendingUpload
+          : SyncStatus.localOnly,
+      createdAt: now,
+      updatedAt: now,
+      totalDistanceMeters: state.mappedDistanceMeters,
+      durationSeconds: durationSec,
+      bounds: GeoBounds.fromPoints(pts),
+      points: pts,
+      waypoints: turns,
+    );
+  }
+
   /// Purely callable from live GPS, simulator, or unit tests.
   void processLocationUpdate({
     required double latitude,
@@ -372,12 +441,64 @@ class RouteNavigationController extends StateNotifier<NavigationState> {
       statusBanner: banner,
     );
 
+    if (state.isMappingTrip) {
+      _appendMappedPoint(
+        latitude: latitude,
+        longitude: longitude,
+        speedMps: speedMps,
+        heading: heading ?? state.userHeadingDegrees,
+        accuracy: accuracy,
+      );
+    }
+
     _emitVoiceCues(
       arrived: arrived,
       isOffRoute: isOffRoute,
       proj: proj,
       nextWp: nextWp,
       distToWp: distToWp,
+    );
+  }
+
+  void _appendMappedPoint({
+    required double latitude,
+    required double longitude,
+    required double speedMps,
+    required double heading,
+    required double accuracy,
+  }) {
+    final pts = state.mappedPoints;
+    var cumDist = state.mappedDistanceMeters;
+    var computedHeading = heading;
+    if (pts.isNotEmpty) {
+      final prev = pts.last;
+      final seg = GeoMath.distanceMeters(
+        prev.latitude,
+        prev.longitude,
+        latitude,
+        longitude,
+      );
+      if (seg < 2.5) return;
+      cumDist += seg;
+      computedHeading = GeoMath.bearingDegrees(
+        prev.latitude,
+        prev.longitude,
+        latitude,
+        longitude,
+      );
+    }
+    final nextPt = RoutePoint(
+      latitude: latitude,
+      longitude: longitude,
+      speedMps: speedMps,
+      heading: computedHeading,
+      accuracy: accuracy,
+      timestampMs: DateTime.now().millisecondsSinceEpoch,
+      cumulativeDistanceMeters: cumDist,
+    );
+    state = state.copyWith(
+      mappedPoints: [...pts, nextPt],
+      mappedDistanceMeters: cumDist,
     );
   }
 
