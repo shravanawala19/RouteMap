@@ -1055,23 +1055,21 @@ function renderAccountCard() {
   if (u && !u.isAnonymous) {
     const name = u.displayName || u.email || 'Google User';
     el.innerHTML = `
-      <div class="settings-row col">
-        <div style="display:flex;align-items:center;gap:12px;">
+      <div class="settings-row">
+        <div style="display:flex;align-items:center;gap:12px;min-width:0;flex:1;">
           <div class="avatar-circle">${escapeHtml(name[0].toUpperCase())}</div>
           <div style="min-width:0;flex:1;">
             <div class="row-title">${escapeHtml(name)}</div>
             <div class="row-sub" style="overflow:hidden;text-overflow:ellipsis;">${state.username ? `@${escapeHtml(state.username)} • ` : ''}${escapeHtml(u.email || '')}</div>
           </div>
         </div>
-        <div class="profile-actions">
-          <button id="settings-uname-btn" class="btn-chip flex-1">${state.username ? `@${escapeHtml(state.username)}` : 'Set @username'}</button>
-          <button id="settings-sync-btn" class="btn-chip flex-1">Sync now</button>
-          <button id="settings-signout-btn" class="btn-chip" style="color:#FF453A;">Sign out</button>
+        <div style="display:flex;align-items:center;gap:8px;">
+          <button id="settings-uname-btn" class="btn-chip">${state.username ? `@${escapeHtml(state.username)}` : '@username'}</button>
+          <button id="settings-signout-btn" class="btn-text" style="color:#FF453A;padding:8px 10px;min-height:34px;font-size:14px;">Sign out</button>
         </div>
       </div>
     `;
     document.getElementById('settings-uname-btn').onclick = promptSetUsername;
-    document.getElementById('settings-sync-btn').onclick = syncWithCloud;
     document.getElementById('settings-signout-btn').onclick = async () => {
       await signOut(auth);
       state.username = null;
