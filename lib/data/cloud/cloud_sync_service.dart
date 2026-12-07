@@ -58,6 +58,7 @@ class CloudSyncService {
     final label = switch (providerId) {
       'google.com' => 'Google',
       'apple.com' => 'Apple',
+      'password' => 'Email',
       _ => u.isAnonymous ? 'Guest' : 'Account',
     };
     return CloudAccount(
@@ -175,6 +176,23 @@ class CloudSyncService {
     if (e.code == 'unauthorized-domain') {
       return 'This domain is not authorized in Firebase Authentication.';
     }
+    if (e.code == 'operation-not-allowed') {
+      return 'This sign-in method is not enabled in Firebase Authentication yet.';
+    }
+    if (e.code == 'invalid-credential' ||
+        e.code == 'wrong-password' ||
+        e.code == 'user-not-found') {
+      return 'Invalid email or password.';
+    }
+    if (e.code == 'email-already-in-use') {
+      return 'An account with this email already exists. Try signing in instead.';
+    }
+    if (e.code == 'weak-password') {
+      return 'Password should be at least 6 characters.';
+    }
+    if (e.code == 'invalid-email') {
+      return 'Please enter a valid email address.';
+    }
     return msg;
   }
 
@@ -277,6 +295,67 @@ class CloudSyncService {
         await FirebaseAuth.instance.signInWithProvider(provider);
       }
       _lastError = null;
+      return null;
+    } on FirebaseAuthException catch (e) {
+      return _friendlyAuthError(e);
+    } catch (e) {
+      return '$e';
+    }
+  }
+
+  Future<String?> signInWithEmail({
+    required String email,
+    required String password,
+  }) async {
+    if (!_initialized && !await tryInitialize()) {
+      return _lastError ?? 'Firebase Auth is not configured on this build yet.';
+    }
+    try {
+      await FirebaseAuth.instance.signInWithEmailAndPassword(
+        email: email.trim(),
+        password: password,
+      );
+      _lastError = null;
+      return null;
+    } on FirebaseAuthException catch (e) {
+      return _friendlyAuthError(e);
+    } catch (e) {
+      return '$e';
+    }
+  }
+
+  Future<String?> signUpWithEmail({
+    required String email,
+    required String password,
+    String? displayName,
+  }) async {
+    if (!_initialized && !await tryInitialize()) {
+      return _lastError ?? 'Firebase Auth is not configured on this build yet.';
+    }
+    try {
+      final cred = await FirebaseAuth.instance.createUserWithEmailAndPassword(
+        email: email.trim(),
+        password: password,
+      );
+      final trimmedName = displayName?.trim();
+      if (trimmedName != null && trimmedName.isNotEmpty) {
+        await cred.user?.updateDisplayName(trimmedName);
+      }
+      _lastError = null;
+      return null;
+    } on FirebaseAuthException catch (e) {
+      return _friendlyAuthError(e);
+    } catch (e) {
+      return '$e';
+    }
+  }
+
+  Future<String?> sendPasswordResetEmail(String email) async {
+    if (!_initialized && !await tryInitialize()) {
+      return _lastError ?? 'Firebase Auth is not configured on this build yet.';
+    }
+    try {
+      await FirebaseAuth.instance.sendPasswordResetEmail(email: email.trim());
       return null;
     } on FirebaseAuthException catch (e) {
       return _friendlyAuthError(e);

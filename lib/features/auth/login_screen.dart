@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/providers/app_providers.dart';
 import '../../core/theme/rm_tokens.dart';
+import 'email_auth_sheet.dart';
 import 'username_setup_screen.dart';
 
 /// Post-onboarding sign-in screen offering Google OAuth, Apple OAuth,
@@ -60,6 +61,27 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
         _busy = false;
         _error = err;
       });
+    }
+  }
+
+  Future<void> _signInWithEmail() async {
+    final signedIn = await EmailAuthSheet.show(context);
+    if (!signedIn || !mounted) return;
+    setState(() => _busy = true);
+    await ref.read(routeRepositoryProvider).syncWithCloud();
+    final existingUname =
+        await ref.read(liveLocationServiceProvider).getMyUsername();
+    if (mounted) {
+      if (existingUname == null) {
+        await Navigator.of(context).pushReplacement(
+          MaterialPageRoute(
+            fullscreenDialog: true,
+            builder: (_) => const UsernameSetupScreen(),
+          ),
+        );
+      } else {
+        Navigator.of(context).pop();
+      }
     }
   }
 
@@ -165,6 +187,15 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                       onPressed: _busy ? null : () => _signIn(isApple: true),
                       icon: const Icon(Icons.apple, size: 20),
                       label: const Text('Continue with Apple'),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton.icon(
+                      onPressed: _busy ? null : _signInWithEmail,
+                      icon: const Icon(CupertinoIcons.mail, size: 18),
+                      label: const Text('Continue with Email'),
                     ),
                   ),
                   const SizedBox(height: 8),

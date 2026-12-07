@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/providers/app_providers.dart';
 import '../../core/theme/rm_tokens.dart';
+import '../auth/email_auth_sheet.dart';
 import '../auth/username_setup_screen.dart';
 import '../onboarding/onboarding_screen.dart';
 
@@ -484,11 +485,33 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   ),
                 ],
               ),
+              const SizedBox(height: 10),
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  onPressed: _authBusy ? null : _handleEmailSignIn,
+                  icon: const Icon(CupertinoIcons.mail, size: 18),
+                  label: const Text('Continue with Email'),
+                ),
+              ),
             ],
           ),
         ),
       ],
     );
+  }
+
+  Future<void> _handleEmailSignIn() async {
+    final signedIn = await EmailAuthSheet.show(context);
+    if (!signedIn || !mounted) return;
+    await ref.read(routeRepositoryProvider).syncWithCloud();
+    final uname = await ref.read(liveLocationServiceProvider).getMyUsername();
+    if (uname == null && mounted) {
+      await Navigator.of(context).push(
+        MaterialPageRoute(builder: (_) => const UsernameSetupScreen()),
+      );
+    }
+    await _loadMeta();
   }
 
   Future<void> _handleOAuth({required bool isApple}) async {
