@@ -105,30 +105,31 @@
         <div id="map"></div>
 
         <div class="map-top-bar">
-          <div class="search-pill glass">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-            <input id="dest-search-input" type="search" placeholder="Navigate to..." autocomplete="off" />
-            <button id="dest-clear-btn" class="icon-clear hidden" aria-label="Clear search">&times;</button>
+          <div class="map-top-left">
+            <div class="status-pill glass" id="gps-status-pill">
+              <span class="dot-live"></span>
+              <span id="gps-status-text">Location live</span>
+            </div>
+            <div class="search-pill glass">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+              <input id="dest-search-input" type="search" placeholder="Navigate to..." autocomplete="off" />
+              <button id="dest-clear-btn" class="icon-clear hidden" aria-label="Clear search">&times;</button>
+            </div>
+            <button id="friends-btn" class="fab glass" title="Live location sharing">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+            </button>
           </div>
-          <div class="status-pill glass" id="gps-status-pill">
-            <span class="dot-live"></span>
-            <span id="gps-status-text">GPS ready</span>
+          <div class="map-top-right-capsule glass">
+            <button id="map-layer-btn" class="capsule-btn" title="Switch map style">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>
+            </button>
+            <button id="recenter-btn" class="capsule-btn blue-icon" title="Center on my location">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><polygon points="3 11 22 2 13 21 11 13 3 11"/></svg>
+            </button>
           </div>
-          <button id="friends-btn" class="fab glass" title="Live location sharing">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
-          </button>
         </div>
 
         <div id="search-results" class="search-results glass hidden"></div>
-
-        <div class="map-fab-col">
-          <button id="map-layer-btn" class="fab glass" title="Switch map style">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>
-          </button>
-          <button id="recenter-btn" class="fab glass" title="Center on my location">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="3 11 22 2 13 21 11 13 3 11"/></svg>
-          </button>
-        </div>
 
         <!-- Bottom Recorder / Active Navigation Card -->
         <div class="bottom-sheet glass" id="record-sheet">
@@ -137,12 +138,18 @@
             <div class="sheet-head">
               <div>
                 <div class="sheet-title">Record a Shortcut</div>
-                <div class="sheet-sub">Trace your exact path &amp; drop landmark pins</div>
+                <div class="sheet-sub">Saves your exact GPS path offline for reuse anytime</div>
               </div>
             </div>
             <div class="btn-row">
-              <button id="start-rec-btn" class="btn-accent flex-1">Start Recording</button>
-              <button id="sim-rec-btn" class="btn-secondary">Simulate</button>
+              <button id="start-rec-btn" class="btn-primary pill flex-1">
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3" fill="currentColor"/></svg>
+                <span>Start Recording</span>
+              </button>
+              <button id="sim-rec-btn" class="btn-secondary pill">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"/></svg>
+                <span>Simulate</span>
+              </button>
             </div>
           </div>
 
@@ -189,8 +196,14 @@
               <div class="page-sub" id="routes-summary">0 routes</div>
             </div>
             <div class="header-actions">
-              <button id="sync-routes-btn" class="btn-chip">Sync</button>
-              <label class="btn-chip" for="gpx-import-input">Import GPX</label>
+              <button id="sync-routes-btn" class="btn-chip pill">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
+                <span>Sync</span>
+              </button>
+              <label class="btn-chip-blue pill" for="gpx-import-input">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                <span>Import</span>
+              </label>
               <input id="gpx-import-input" type="file" accept=".gpx,application/gpx+xml" class="hidden" />
             </div>
           </div>

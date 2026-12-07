@@ -95,20 +95,28 @@ html, body, #app {
   right: 16px;
   z-index: 500;
   display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
   gap: 10px;
+}
+
+.map-top-left {
+  display: flex;
   align-items: center;
-  max-width: 720px;
-  margin: 0 auto;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+  flex: 1;
 }
 
 .search-pill {
-  flex: 1;
-  min-width: 0;
+  width: min(176px, 44vw);
+  min-width: 120px;
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   padding: 10px 14px;
-  border-radius: 16px;
+  border-radius: 999px;
   color: var(--text-2);
 }
 
@@ -136,11 +144,39 @@ html, body, #app {
   align-items: center;
   gap: 8px;
   padding: 10px 14px;
-  border-radius: 16px;
+  border-radius: 999px;
   font-size: 13px;
-  font-weight: 500;
+  font-weight: 600;
   white-space: nowrap;
   flex-shrink: 0;
+}
+
+.map-top-right-capsule {
+  display: flex;
+  flex-direction: column;
+  border-radius: 16px;
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+.capsule-btn {
+  width: 44px;
+  height: 44px;
+  background: transparent;
+  border: none;
+  color: var(--text);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.capsule-btn + .capsule-btn {
+  border-top: 0.5px solid rgba(255, 255, 255, 0.12);
+}
+
+.capsule-btn.blue-icon {
+  color: var(--blue);
 }
 
 .dot-live {
@@ -191,10 +227,10 @@ html, body, #app {
 }
 
 .fab {
-  width: 44px;
-  height: 44px;
+  width: 42px;
+  height: 42px;
   flex-shrink: 0;
-  border-radius: 14px;
+  border-radius: 999px;
   color: var(--text);
   display: flex;
   align-items: center;
@@ -551,10 +587,57 @@ button, label.btn-chip {
   font-weight: 600;
 }
 
+.pill {
+  border-radius: 999px !important;
+}
+
+.btn-chip-blue {
+  border: 1px solid rgba(10, 132, 255, 0.48);
+  background: rgba(10, 132, 255, 0.14);
+  color: var(--blue);
+  min-height: 36px;
+  padding: 7px 14px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+.empty-routes-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 110px 24px 40px;
+}
+
+.empty-routes-icon {
+  width: 60px;
+  height: 60px;
+  border-radius: 16px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  color: var(--blue);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 16px;
+}
+
+.empty-routes-title {
+  font-size: 17px;
+  font-weight: 600;
+  margin-bottom: 6px;
+}
+
 .range-input {
   width: 100%;
-  accent-color: var(--orange);
-  margin-top: 8px;
+  accent-color: var(--blue);
+  margin-top: 10px;
 }
 
 .chevron {
