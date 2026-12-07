@@ -342,7 +342,7 @@ function startGpsWatch() {
     (pos) => {
       state.userPos = { lat: pos.coords.latitude, lng: pos.coords.longitude };
       userMarker.setLatLng([state.userPos.lat, state.userPos.lng]);
-      document.getElementById('gps-status-text').textContent = 'Location live';
+      document.getElementById('gps-status-text').textContent = 'GPS live';
       if (state.recording && !state.recording.simId) {
         appendRecordedPoint(state.userPos);
       }
@@ -659,15 +659,7 @@ function renderRoutes() {
     `${state.routes.length} route${state.routes.length === 1 ? '' : 's'} • ${formatDist(totalDist)} mapped`;
 
   if (!filtered.length) {
-    listEl.innerHTML = `
-      <div class="empty-routes-box">
-        <div class="empty-routes-icon">
-          <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>
-        </div>
-        <div class="empty-routes-title">No saved routes yet</div>
-        <div class="route-meta">Record a shortcut on the Record tab or import a GPX file to reuse it anytime.</div>
-      </div>
-    `;
+    listEl.innerHTML = `<div class="route-card"><div class="route-meta">No saved shortcuts yet. Record a route on the Record tab.</div></div>`;
     return;
   }
 
@@ -1046,17 +1038,23 @@ function renderAccountCard() {
   if (u && !u.isAnonymous) {
     const name = u.displayName || u.email || 'Google User';
     el.innerHTML = `
-      <div class="settings-row">
-        <div style="display:flex;align-items:center;gap:12px;min-width:0;flex:1;">
+      <div class="settings-row col">
+        <div style="display:flex;align-items:center;gap:12px;">
           <div class="avatar-circle">${escapeHtml(name[0].toUpperCase())}</div>
-          <div style="min-width:0;">
+          <div style="min-width:0;flex:1;">
             <div class="row-title">${escapeHtml(name)}</div>
-            <div class="row-sub" style="overflow:hidden;text-overflow:ellipsis;">${escapeHtml(u.email || '')}</div>
+            <div class="row-sub" style="overflow:hidden;text-overflow:ellipsis;">${state.username ? `@${escapeHtml(state.username)} • ` : ''}${escapeHtml(u.email || '')}</div>
           </div>
         </div>
-        <button id="settings-signout-btn" class="btn-text" style="color:#FF453A;padding:8px 10px;">Sign out</button>
+        <div class="profile-actions">
+          <button id="settings-uname-btn" class="btn-chip flex-1">${state.username ? `@${escapeHtml(state.username)}` : 'Set @username'}</button>
+          <button id="settings-sync-btn" class="btn-chip flex-1">Sync now</button>
+          <button id="settings-signout-btn" class="btn-chip" style="color:#FF453A;">Sign out</button>
+        </div>
       </div>
     `;
+    document.getElementById('settings-uname-btn').onclick = promptSetUsername;
+    document.getElementById('settings-sync-btn').onclick = syncWithCloud;
     document.getElementById('settings-signout-btn').onclick = async () => {
       await signOut(auth);
       state.username = null;
