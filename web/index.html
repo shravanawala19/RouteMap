@@ -44,6 +44,22 @@
     For more details:
     * https://docs.flutter.dev/platform-integration/web/initialization
   -->
+  <script>
+    // Capture Google OAuth #id_token hash BEFORE Flutter's router overwrites location.hash.
+    (function () {
+      var h = window.location.hash || '';
+      if (h.indexOf('id_token=') !== -1 || h.indexOf('error=') !== -1) {
+        try {
+          window.sessionStorage.setItem('rm_oauth_hash', h);
+        } catch (e) {}
+        window.history.replaceState(
+          null,
+          '',
+          window.location.pathname + window.location.search
+        );
+      }
+    })();
+  </script>
   <script src="flutter_bootstrap.js" async></script>
   <script>
     if ('serviceWorker' in navigator) {
