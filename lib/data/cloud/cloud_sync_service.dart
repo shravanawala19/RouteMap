@@ -1,8 +1,10 @@
+import 'dart:convert';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart'
     show TargetPlatform, defaultTargetPlatform, kIsWeb;
+import 'package:http/http.dart' as http;
 import '../../domain/models/saved_route.dart';
 import 'web_oauth_redirect.dart';
 
@@ -133,14 +135,59 @@ class CloudSyncService {
     }
   }
 
-  bool get hasPendingWebOAuthHash => kIsWeb && peekWebOAuthHashParams().isNotEmpty;
+  bool get hasPendingWebOAuthHash =>
+      kIsWeb &&
+      (peekWebOAuthQueryParams().isNotEmpty ||
+          peekWebOAuthHashParams().isNotEmpty);
 
-  /// Completes any pending web OAuth redirect (direct Google `id_token` hash
+  /// Completes any pending web OAuth redirect (PKCE `?code=`, `#id_token=`,
   /// or Firebase `getRedirectResult`) on page load.
   Future<String?> consumeWebRedirectResult() async {
     if (!kIsWeb) return null;
     if (!await tryInitialize()) return null;
     try {
+      // 1. Check PKCE ?code= response first
+      final queryParams = peekWebOAuthQueryParams();
+      final queryErr = queryParams['error'];
+      if (queryErr != null && queryErr.isNotEmpty) {
+        clearWebOAuthQueryParams();
+        clearWebPkceVerifier();
+        final desc = queryParams['error_description'] ?? queryErr;
+        return 'Google sign-in failed: $desc';
+      }
+      final code = queryParams['code'];
+      if (code != null && code.isNotEmpty) {
+        final verifier = getWebPkceVerifier();
+        if (verifier == null || verifier.isEmpty) {
+          clearWebOAuthQueryParams();
+          return 'Google sign-in session expired. Please tap Continue with Google again.';
+        }
+        final resp = await http.post(
+          Uri.parse('${Uri.base.origin}/api/google-auth'),
+          headers: {'Content-Type': 'application/json'},
+          body: jsonEncode({
+            'code': code,
+            'code_verifier': verifier,
+            'redirect_uri': '${Uri.base.origin}/',
+          }),
+        );
+        final decoded = jsonDecode(resp.body) as Map<String, dynamic>;
+        final idToken = decoded['id_token'] as String?;
+        if (resp.statusCode != 200 || idToken == null || idToken.isEmpty) {
+          clearWebOAuthQueryParams();
+          clearWebPkceVerifier();
+          return decoded['error']?.toString() ??
+              'Google token exchange failed (${resp.statusCode}).';
+        }
+        final credential = GoogleAuthProvider.credential(idToken: idToken);
+        await FirebaseAuth.instance.signInWithCredential(credential);
+        clearWebOAuthQueryParams();
+        clearWebPkceVerifier();
+        _lastError = null;
+        return null;
+      }
+
+      // 2. Fallback: #id_token hash response
       final hashParams = peekWebOAuthHashParams();
       final oauthError = hashParams['error'];
       if (oauthError != null && oauthError.isNotEmpty) {
@@ -160,6 +207,8 @@ class CloudSyncService {
       _lastError = null;
       return null;
     } on FirebaseAuthException catch (e) {
+      clearWebOAuthQueryParams();
+      clearWebPkceVerifier();
       clearWebOAuthHashParams();
       return _friendlyAuthError(e);
     } catch (e) {
@@ -257,19 +306,9 @@ class CloudSyncService {
     }
     try {
       if (kIsWeb) {
-        // Direct top-level Google OAuth 2.0 id_token redirect:
-        // Zero popups, zero hidden iframes, works on iOS Safari, Android Chrome, and PWAs.
-        final redirectUri = '${Uri.base.origin}/';
-        final nonce = DateTime.now().microsecondsSinceEpoch.toRadixString(36);
-        final authUri = Uri.https('accounts.google.com', '/o/oauth2/v2/auth', {
-          'client_id': _googleWebClientId,
-          'redirect_uri': redirectUri,
-          'response_type': 'id_token',
-          'scope': 'openid email profile',
-          'nonce': nonce,
-          'prompt': 'select_account',
-        });
-        launchWebOAuthUrl(authUri.toString());
+        // Direct OAuth 2.0 Authorization Code + PKCE top-level redirect:
+        // Zero popups, zero hidden iframes, no #hash token loss on iOS Safari.
+        await launchGooglePkceOAuth(_googleWebClientId, '${Uri.base.origin}/');
         _lastError = null;
         return null;
       } else {
