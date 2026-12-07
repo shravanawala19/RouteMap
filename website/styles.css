@@ -108,6 +108,11 @@ html, body, #app {
   border: none;
   color: var(--text-2);
   font-size: 20px;
+  min-width: 44px;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   cursor: pointer;
 }
 
@@ -333,7 +338,8 @@ button:focus-visible, input:focus-visible, label.btn-chip:focus-visible {
   background: var(--surface-raised);
   color: var(--text);
   border: 1px solid var(--border);
-  padding: 8px 12px;
+  padding: 10px 14px;
+  min-height: 44px;
   font-size: 13px;
   border-radius: 10px;
 }
@@ -867,4 +873,30 @@ button:focus-visible, input:focus-visible, label.btn-chip:focus-visible {
   display: flex;
   gap: 8px;
   margin-top: 12px;
+}
+
+/* Apple HIG Accessibility Fallbacks (Reduce Transparency, Increase Contrast, Reduce Motion) */
+@media (prefers-reduced-transparency: reduce) {
+  .glass {
+    background: #1c1d20;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+}
+
+@media (prefers-contrast: more) {
+  :root {
+    --text-2: #c8cbd2;
+    --border: rgba(244, 244, 242, 0.28);
+  }
+  .glass {
+    background: rgba(20, 21, 23, 0.96);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
 }
