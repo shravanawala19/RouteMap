@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#141517" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="RouteMap" />
+  <title>RouteMap</title>
+  <link rel="icon" type="image/png" href="/favicon.png" />
+  <link rel="apple-touch-icon" href="/icons/Icon-192.png" />
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
+  <link rel="stylesheet" href="/styles.css" />
+  <script>
+    // Capture Google OAuth ?code= / ?error= immediately on load before app boots.
+    (function () {
+      var s = window.location.search || '';
+      if (s.indexOf('code=') !== -1 || s.indexOf('error=') !== -1) {
+        try {
+          window.sessionStorage.setItem('rm_oauth_query', s);
+        } catch (e) {}
+        window.history.replaceState(null, '', window.location.pathname + window.location.hash);
+      }
+    })();
+    window.addEventListener('pageshow', function (event) {
+      if (event.persisted) window.location.reload();
+    });
+  </script>
+</head>
+<body>
+  <div id="app">
+    <!-- Onboarding Modal -->
+    <section id="onboarding-view" class="overlay-screen hidden" aria-label="Welcome to RouteMap">
+      <div class="overlay-card">
+        <div class="brand-icon-wrap">
+          <img src="/icons/Icon-192.png" alt="RouteMap" class="brand-icon" />
+        </div>
+        <h1 class="hero-title">Welcome to RouteMap</h1>
+        <p class="hero-subtitle">Record any shortcut once and follow the exact path again, even without internet.</p>
+
+        <div class="feature-list">
+          <div class="feature-row">
+            <div class="feature-badge orange">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="3 11 22 2 13 21 11 13 3 11"/></svg>
+            </div>
+            <div>
+              <div class="feature-title">Exact Shortcut Recording</div>
+              <div class="feature-desc">Captures your real GPS path through unmarked alleys and backroads without forced rerouting.</div>
+            </div>
+          </div>
+          <div class="feature-row">
+            <div class="feature-badge blue">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/></svg>
+            </div>
+            <div>
+              <div class="feature-title">Offline Breadcrumb Guidance</div>
+              <div class="feature-desc">Works in zero-signal areas with offline voice turn cues, cached maps, and off-route recovery.</div>
+            </div>
+          </div>
+          <div class="feature-row">
+            <div class="feature-badge green">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 10h-1.26A8 8 0 1 0 9 20h9a5 5 0 0 0 0-10z"/></svg>
+            </div>
+            <div>
+              <div class="feature-title">Local or Cloud Storage</div>
+              <div class="feature-desc">Save routes privately on your device, back them up to the cloud, or export as GPX.</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="overlay-actions">
+          <button id="onboarding-continue" class="btn-primary full">Continue</button>
+          <button id="onboarding-skip" class="btn-text full">Skip for now</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Login Screen -->
+    <section id="login-view" class="overlay-screen hidden" aria-label="Sign in to RouteMap">
+      <div class="overlay-card">
+        <div class="brand-icon-wrap">
+          <img src="/icons/Icon-192.png" alt="RouteMap" class="brand-icon" />
+        </div>
+        <h1 class="hero-title">Sign in to RouteMap</h1>
+        <p class="hero-subtitle">Save shortcuts to your Google account and sync them across your devices.</p>
+
+        <div id="login-error" class="error-banner hidden"></div>
+
+        <div class="overlay-actions">
+          <button id="login-google-btn" class="btn-primary full">
+            <span class="google-g">G</span>
+            <span id="login-google-label">Continue with Google</span>
+          </button>
+          <button id="login-guest-btn" class="btn-text full">Continue as guest</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Main 3-Tab Shell -->
+    <main id="shell">
+      <!-- TAB 1: RECORD -->
+      <section id="tab-record" class="tab-panel active">
+        <div id="map"></div>
+
+        <div class="map-top-bar">
+          <div class="search-pill glass">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+            <input id="dest-search-input" type="search" placeholder="Navigate to..." autocomplete="off" />
+            <button id="dest-clear-btn" class="icon-clear hidden" aria-label="Clear search">&times;</button>
+          </div>
+          <div class="status-pill glass" id="gps-status-pill">
+            <span class="dot-live"></span>
+            <span id="gps-status-text">GPS ready</span>
+          </div>
+        </div>
+
+        <div id="search-results" class="search-results glass hidden"></div>
+
+        <div class="map-fab-col">
+          <button id="recenter-btn" class="fab glass" title="Center on my location">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="3 11 22 2 13 21 11 13 3 11"/></svg>
+          </button>
+        </div>
+
+        <!-- Bottom Recorder / Active Navigation Card -->
+        <div class="bottom-sheet glass" id="record-sheet">
+          <div id="recorder-idle-ui">
+            <div class="sheet-head">
+              <div>
+                <div class="sheet-title">Record a Shortcut</div>
+                <div class="sheet-sub">Trace your exact path &amp; drop landmark pins</div>
+              </div>
+            </div>
+            <div class="btn-row">
+              <button id="start-rec-btn" class="btn-accent flex-1">Start Recording</button>
+              <button id="sim-rec-btn" class="btn-secondary">Simulate</button>
+            </div>
+          </div>
+
+          <div id="recorder-active-ui" class="hidden">
+            <div class="sheet-head">
+              <div class="rec-live-tag"><span class="rec-dot"></span> Recording Shortcut</div>
+              <div class="mono-stat" id="rec-timer">00:00</div>
+            </div>
+            <div class="metrics-grid">
+              <div class="metric"><div class="metric-val" id="rec-dist">0 m</div><div class="metric-lbl">Distance</div></div>
+              <div class="metric"><div class="metric-val" id="rec-pts">0</div><div class="metric-lbl">Points</div></div>
+              <div class="metric"><div class="metric-val" id="rec-pins">0</div><div class="metric-lbl">Pins</div></div>
+            </div>
+            <div class="btn-row">
+              <button id="add-pin-btn" class="btn-secondary">+ Drop Pin</button>
+              <button id="stop-save-btn" class="btn-accent flex-1">Stop &amp; Save</button>
+              <button id="cancel-rec-btn" class="btn-danger-ghost">Cancel</button>
+            </div>
+          </div>
+
+          <div id="nav-active-ui" class="hidden">
+            <div class="sheet-head">
+              <div>
+                <div class="nav-cue-title" id="nav-cue-title">Follow route</div>
+                <div class="sheet-sub" id="nav-cue-sub">Calculating...</div>
+              </div>
+              <button id="nav-stop-btn" class="btn-danger-ghost">End</button>
+            </div>
+            <div class="metrics-grid">
+              <div class="metric"><div class="metric-val" id="nav-rem-dist">--</div><div class="metric-lbl">Remaining</div></div>
+              <div class="metric"><div class="metric-val" id="nav-off-route">On route</div><div class="metric-lbl">Status</div></div>
+              <div class="metric"><div class="metric-val" id="nav-progress">0%</div><div class="metric-lbl">Progress</div></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 2: ROUTES -->
+      <section id="tab-routes" class="tab-panel">
+        <div class="page-container">
+          <div class="page-header">
+            <div>
+              <h1 class="page-title">Saved Routes</h1>
+              <div class="page-sub" id="routes-summary">0 routes</div>
+            </div>
+            <div class="header-actions">
+              <button id="sync-routes-btn" class="btn-chip">Sync</button>
+              <label class="btn-chip" for="gpx-import-input">Import GPX</label>
+              <input id="gpx-import-input" type="file" accept=".gpx,application/gpx+xml" class="hidden" />
+            </div>
+          </div>
+
+          <div class="search-bar-inline">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+            <input id="routes-filter-input" type="search" placeholder="Search saved shortcuts" />
+          </div>
+
+          <div class="segmented-control">
+            <button class="seg-btn active" data-filter="all">All Routes</button>
+            <button class="seg-btn" data-filter="cloud">Cloud Synced</button>
+          </div>
+
+          <div id="routes-list" class="routes-list"></div>
+        </div>
+      </section>
+
+      <!-- TAB 3: SETTINGS -->
+      <section id="tab-settings" class="tab-panel">
+        <div class="page-container">
+          <h1 class="page-title">Settings</h1>
+
+          <!-- Google Account Card -->
+          <div class="settings-card" id="settings-account-card"></div>
+
+          <div class="section-label">Navigation and offline maps</div>
+          <div class="settings-card">
+            <div class="settings-row">
+              <div>
+                <div class="row-title">Voice turn and landmark cues</div>
+                <div class="row-sub">Speaks recorded turns and pins offline</div>
+              </div>
+              <label class="switch">
+                <input id="set-voice" type="checkbox" checked />
+                <span class="slider"></span>
+              </label>
+            </div>
+            <div class="divider"></div>
+            <div class="settings-row">
+              <div>
+                <div class="row-title">Auto-cache map along new routes</div>
+                <div class="row-sub">Saves street tiles locally for zero-signal use</div>
+              </div>
+              <label class="switch">
+                <input id="set-autocache" type="checkbox" checked />
+                <span class="slider"></span>
+              </label>
+            </div>
+            <div class="divider"></div>
+            <div class="settings-row col">
+              <div class="row-between">
+                <div class="row-title">Off-route alert distance</div>
+                <span class="badge-val" id="set-offroute-val">25 m</span>
+              </div>
+              <input id="set-offroute" type="range" min="15" max="60" step="5" value="25" class="range-input" />
+            </div>
+          </div>
+
+          <div class="section-label">Cloud and app</div>
+          <div class="settings-card">
+            <div class="settings-row">
+              <div>
+                <div class="row-title">Back up new routes to cloud</div>
+                <div class="row-sub">Syncs saved shortcuts across your devices</div>
+              </div>
+              <label class="switch">
+                <input id="set-cloud" type="checkbox" />
+                <span class="slider"></span>
+              </label>
+            </div>
+            <div class="divider"></div>
+            <button id="open-welcome-btn" class="settings-row clickable">
+              <span class="row-title">View welcome guide</span>
+              <span class="chevron">&rsaquo;</span>
+            </button>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- Floating Liquid Glass Tab Bar -->
+    <nav class="tab-bar glass" aria-label="Main navigation">
+      <button class="tab-item active" data-tab="record">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="3 11 22 2 13 21 11 13 3 11"/></svg>
+        <span>Record</span>
+      </button>
+      <button class="tab-item" data-tab="routes">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="1 6 1 22 8 18 16 22 23 18 23 2 16 6 8 2 1 6"/></svg>
+        <span>Routes</span>
+      </button>
+      <button class="tab-item" data-tab="settings">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/></svg>
+        <span>Settings</span>
+      </button>
+    </nav>
+
+    <div id="toast" class="toast hidden"></div>
+  </div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+  <script type="module" src="/app.js"></script>
+  <script>
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', function () {
+        navigator.serviceWorker.register('/sw.js').catch(function () {});
+      });
+    }
+  </script>
+</body>
+</html>

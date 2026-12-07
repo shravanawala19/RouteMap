@@ -1,0 +1,875 @@
+import { initializeApp } from 'https://www.gstatic.com/firebasejs/11.9.1/firebase-app.js';
+import {
+  getAuth,
+  GoogleAuthProvider,
+  signInWithCredential,
+  signInWithPopup,
+  signOut,
+  onAuthStateChanged,
+} from 'https://www.gstatic.com/firebasejs/11.9.1/firebase-auth.js';
+import {
+  getFirestore,
+  collection,
+  doc,
+  setDoc,
+  deleteDoc,
+  getDocs,
+} from 'https://www.gstatic.com/firebasejs/11.9.1/firebase-firestore.js';
+
+const FIREBASE_CONFIG = {
+  apiKey: 'AIzaSyBsru47hqQMywstW8KMxQkz3wfWXuEgDaw',
+  authDomain: 'routemap-app-16898.firebaseapp.com',
+  projectId: 'routemap-app-16898',
+  messagingSenderId: '51118516994',
+  appId: '1:51118516994:web:0c128a016f2c27bbbdb01b',
+};
+const GOOGLE_WEB_CLIENT_ID =
+  '51118516994-iam9jhqlfuueeatl836slsn39n51s9eo.apps.googleusercontent.com';
+
+const app = initializeApp(FIREBASE_CONFIG);
+const auth = getAuth(app);
+const db = getFirestore(app);
+
+// ---------- State ----------
+const state = {
+  user: null,
+  routes: [],
+  filterMode: 'all',
+  filterQuery: '',
+  settings: loadSettings(),
+  recording: null, // { points, waypoints, startedAt, timerId, simId }
+  navigation: null, // { route, lineLayer, activeStepIdx }
+  userPos: { lat: 18.5204, lng: 73.8567 },
+  gpsWatchId: null,
+};
+
+function loadSettings() {
+  try {
+    const raw = localStorage.getItem('rm_web_settings_v1');
+    if (raw) return JSON.parse(raw);
+  } catch (_) {}
+  return {
+    voiceGuidanceEnabled: true,
+    autoCacheRouteTiles: true,
+    offRouteThresholdMeters: 25,
+    defaultCloudSync: false,
+  };
+}
+
+function saveSettings() {
+  localStorage.setItem('rm_web_settings_v1', JSON.stringify(state.settings));
+}
+
+function ownerId() {
+  return state.user && !state.user.isAnonymous ? state.user.uid : 'guest';
+}
+
+function routesStorageKey() {
+  return `rm_routes_v1_${ownerId()}`;
+}
+
+function loadLocalRoutes() {
+  try {
+    const raw = localStorage.getItem(routesStorageKey());
+    state.routes = raw ? JSON.parse(raw) : [];
+  } catch (_) {
+    state.routes = [];
+  }
+  renderRoutes();
+}
+
+function saveLocalRoutes() {
+  localStorage.setItem(routesStorageKey(), JSON.stringify(state.routes));
+}
+
+// ---------- Geo Math ----------
+function haversineMeters(a, b) {
+  const R = 6371000;
+  const dLat = ((b.lat - a.lat) * Math.PI) / 180;
+  const dLng = ((b.lng - a.lng) * Math.PI) / 180;
+  const lat1 = (a.lat * Math.PI) / 180;
+  const lat2 = (b.lat * Math.PI) / 180;
+  const h =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLng / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(h));
+}
+
+function totalDistance(points) {
+  let d = 0;
+  for (let i = 1; i < points.length; i++) {
+    d += haversineMeters(points[i - 1], points[i]);
+  }
+  return d;
+}
+
+function formatDist(m) {
+  return m >= 1000 ? `${(m / 1000).toFixed(2)} km` : `${Math.round(m)} m`;
+}
+
+function formatDuration(sec) {
+  const m = Math.floor(sec / 60);
+  const s = Math.floor(sec % 60);
+  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+}
+
+function speakCue(text) {
+  if (!state.settings.voiceGuidanceEnabled || !('speechSynthesis' in window)) {
+    return;
+  }
+  try {
+    window.speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(text);
+    u.rate = 1.02;
+    window.speechSynthesis.speak(u);
+  } catch (_) {}
+}
+
+let toastTimer = null;
+function showToast(msg) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.classList.remove('hidden');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.add('hidden'), 3200);
+}
+
+// ---------- Google OAuth (PKCE on production, Popup on localhost) ----------
+async function startGoogleSignIn() {
+  const host = window.location.hostname;
+  if (host === 'localhost' || host === '127.0.0.1') {
+    const provider = new GoogleAuthProvider();
+    provider.addScope('email');
+    await signInWithPopup(auth, provider);
+    return;
+  }
+  // PKCE top-level redirect (zero popups, zero hidden iframes, iOS Safari safe)
+  const rand = new Uint8Array(32);
+  window.crypto.getRandomValues(rand);
+  const b64url = (bytes) =>
+    btoa(String.fromCharCode(...bytes))
+      .replace(/\+/g, '-')
+      .replace(/\//g, '_')
+      .replace(/=+$/, '');
+  const verifier = b64url(rand);
+  try {
+    sessionStorage.setItem('rm_pkce_verifier', verifier);
+    localStorage.setItem('rm_pkce_verifier', verifier);
+  } catch (_) {}
+  const digest = await window.crypto.subtle.digest(
+    'SHA-256',
+    new TextEncoder().encode(verifier)
+  );
+  const challenge = b64url(new Uint8Array(digest));
+  const params = new URLSearchParams({
+    client_id: GOOGLE_WEB_CLIENT_ID,
+    redirect_uri: `${window.location.origin}/`,
+    response_type: 'code',
+    scope: 'openid email profile',
+    code_challenge: challenge,
+    code_challenge_method: 'S256',
+    prompt: 'select_account',
+  });
+  window.location.assign(
+    `https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`
+  );
+}
+
+async function completePendingGoogleRedirect() {
+  let raw = '';
+  try {
+    raw = sessionStorage.getItem('rm_oauth_query') || '';
+  } catch (_) {}
+  if (!raw && window.location.search.includes('code=')) {
+    raw = window.location.search;
+  }
+  if (!raw) return;
+
+  const params = new URLSearchParams(raw.startsWith('?') ? raw.slice(1) : raw);
+  const err = params.get('error');
+  if (err) {
+    sessionStorage.removeItem('rm_oauth_query');
+    showToast(`Google sign-in failed: ${params.get('error_description') || err}`);
+    return;
+  }
+  const code = params.get('code');
+  if (!code) return;
+
+  const verifier =
+    sessionStorage.getItem('rm_pkce_verifier') ||
+    localStorage.getItem('rm_pkce_verifier');
+  if (!verifier) {
+    sessionStorage.removeItem('rm_oauth_query');
+    showToast('Google sign-in session expired. Please try again.');
+    return;
+  }
+
+  try {
+    const resp = await fetch('/api/google-auth', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        code,
+        code_verifier: verifier,
+        redirect_uri: `${window.location.origin}/`,
+      }),
+    });
+    const data = await resp.json();
+    if (!resp.ok || !data.id_token) {
+      throw new Error(data.error || `Token exchange failed (${resp.status})`);
+    }
+    const cred = GoogleAuthProvider.credential(data.id_token);
+    await signInWithCredential(auth, cred);
+    sessionStorage.removeItem('rm_oauth_query');
+    sessionStorage.removeItem('rm_pkce_verifier');
+    localStorage.removeItem('rm_pkce_verifier');
+    document.getElementById('login-view').classList.add('hidden');
+    document.getElementById('onboarding-view').classList.add('hidden');
+    showToast(`Signed in as ${auth.currentUser?.email || 'Google user'}`);
+  } catch (e) {
+    sessionStorage.removeItem('rm_oauth_query');
+    showToast(`Google sign-in error: ${e.message}`);
+  }
+}
+
+// ---------- Cloud Firestore Sync (same schema as Flutter app) ----------
+async function syncWithCloud() {
+  if (!state.user || state.user.isAnonymous) {
+    showToast('Sign in with Google to sync routes across devices.');
+    return;
+  }
+  try {
+    const colRef = collection(db, 'users', state.user.uid, 'routes');
+    const snap = await getDocs(colRef);
+    const byId = new Map(state.routes.map((r) => [r.id, r]));
+    snap.forEach((d) => {
+      const data = d.data();
+      if (data && data.id) {
+        byId.set(data.id, { ...data, isCloudBackedUp: true });
+      }
+    });
+    for (const r of state.routes) {
+      if (r.isCloudBackedUp) {
+        await setDoc(doc(colRef, r.id), { ...r, ownerId: state.user.uid });
+      }
+    }
+    state.routes = Array.from(byId.values()).sort(
+      (a, b) => new Date(b.createdAt) - new Date(a.createdAt)
+    );
+    saveLocalRoutes();
+    renderRoutes();
+    showToast(`Synced ${state.routes.length} routes`);
+  } catch (e) {
+    showToast(`Cloud sync offline: ${e.message}`);
+  }
+}
+
+async function uploadRouteToCloud(route) {
+  if (!state.user || state.user.isAnonymous) return false;
+  try {
+    await setDoc(doc(db, 'users', state.user.uid, 'routes', route.id), {
+      ...route,
+      ownerId: state.user.uid,
+    });
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
+async function deleteRouteFromCloud(routeId) {
+  if (!state.user || state.user.isAnonymous) return;
+  try {
+    await deleteDoc(doc(db, 'users', state.user.uid, 'routes', routeId));
+  } catch (_) {}
+}
+
+// ---------- Leaflet Map ----------
+const map = L.map('map', { zoomControl: false, attributionControl: false }).setView(
+  [state.userPos.lat, state.userPos.lng],
+  16
+);
+
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+  maxZoom: 19,
+}).addTo(map);
+
+const userMarker = L.circleMarker([state.userPos.lat, state.userPos.lng], {
+  radius: 8,
+  fillColor: '#0A84FF',
+  color: '#FFFFFF',
+  weight: 3,
+  fillOpacity: 1,
+}).addTo(map);
+
+let recLine = null;
+let recPinMarkers = [];
+let stdLine = null;
+let navLine = null;
+
+function startGpsWatch() {
+  if (!('geolocation' in navigator)) {
+    document.getElementById('gps-status-text').textContent = 'GPS unavailable';
+    return;
+  }
+  state.gpsWatchId = navigator.geolocation.watchPosition(
+    (pos) => {
+      state.userPos = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+      userMarker.setLatLng([state.userPos.lat, state.userPos.lng]);
+      document.getElementById('gps-status-text').textContent = 'GPS live';
+      if (state.recording && !state.recording.simId) {
+        appendRecordedPoint(state.userPos);
+      }
+      if (state.navigation) {
+        updateNavigationProgress();
+      }
+    },
+    () => {
+      document.getElementById('gps-status-text').textContent = 'Location off';
+    },
+    { enableHighAccuracy: true, maximumAge: 3000, timeout: 10000 }
+  );
+}
+
+// ---------- Recording ----------
+function startRecording({ simulate = false } = {}) {
+  if (state.navigation) stopNavigation();
+  if (recLine) map.removeLayer(recLine);
+  recPinMarkers.forEach((m) => map.removeLayer(m));
+  recPinMarkers = [];
+
+  const startPt = { ...state.userPos, ts: Date.now() };
+  state.recording = {
+    points: [startPt],
+    waypoints: [],
+    startedAt: Date.now(),
+    timerId: null,
+    simId: null,
+  };
+
+  recLine = L.polyline([[startPt.lat, startPt.lng]], {
+    color: '#FF5E2B',
+    weight: 6,
+  }).addTo(map);
+
+  document.getElementById('recorder-idle-ui').classList.add('hidden');
+  document.getElementById('recorder-active-ui').classList.remove('hidden');
+
+  state.recording.timerId = setInterval(() => {
+    if (!state.recording) return;
+    const sec = (Date.now() - state.recording.startedAt) / 1000;
+    document.getElementById('rec-timer').textContent = formatDuration(sec);
+  }, 500);
+
+  if (simulate) {
+    let step = 0;
+    state.recording.simId = setInterval(() => {
+      if (!state.recording) return;
+      step++;
+      const last = state.recording.points[state.recording.points.length - 1];
+      const angle = step < 6 ? 0.00018 : 0.00008;
+      const next = {
+        lat: last.lat + angle,
+        lng: last.lng + (step >= 6 ? 0.00022 : 0.00005),
+        ts: Date.now(),
+      };
+      state.userPos = { lat: next.lat, lng: next.lng };
+      userMarker.setLatLng([next.lat, next.lng]);
+      map.panTo([next.lat, next.lng]);
+      appendRecordedPoint(next);
+    }, 900);
+  }
+}
+
+function appendRecordedPoint(pt) {
+  if (!state.recording) return;
+  const pts = state.recording.points;
+  const last = pts[pts.length - 1];
+  if (haversineMeters(last, pt) < 3) return;
+  pts.push({ ...pt, ts: Date.now() });
+  recLine.addLatLng([pt.lat, pt.lng]);
+  document.getElementById('rec-dist').textContent = formatDist(totalDistance(pts));
+  document.getElementById('rec-pts').textContent = String(pts.length);
+}
+
+function dropPin() {
+  if (!state.recording) return;
+  const label = window.prompt('Landmark pin label (e.g. Blue gate):', 'Shortcut turn');
+  if (!label) return;
+  const pin = {
+    id: crypto.randomUUID(),
+    lat: state.userPos.lat,
+    lng: state.userPos.lng,
+    label: label.trim(),
+  };
+  state.recording.waypoints.push(pin);
+  const marker = L.circleMarker([pin.lat, pin.lng], {
+    radius: 7,
+    fillColor: '#FF5E2B',
+    color: '#fff',
+    weight: 2,
+    fillOpacity: 1,
+  })
+    .bindTooltip(pin.label, { permanent: true, direction: 'top' })
+    .addTo(map);
+  recPinMarkers.push(marker);
+  document.getElementById('rec-pins').textContent = String(
+    state.recording.waypoints.length
+  );
+}
+
+async function stopAndSaveRecording() {
+  if (!state.recording) return;
+  clearInterval(state.recording.timerId);
+  clearInterval(state.recording.simId);
+  const pts = state.recording.points;
+  const pins = state.recording.waypoints;
+  const elapsed = Math.round((Date.now() - state.recording.startedAt) / 1000);
+  state.recording = null;
+
+  document.getElementById('recorder-active-ui').classList.add('hidden');
+  document.getElementById('recorder-idle-ui').classList.remove('hidden');
+
+  if (pts.length < 2) {
+    showToast('Move a bit farther to save a shortcut.');
+    return;
+  }
+
+  const name = window.prompt('Name this shortcut:', 'My Shortcut');
+  if (!name) return;
+
+  const route = {
+    id: crypto.randomUUID(),
+    name: name.trim(),
+    points: pts,
+    waypoints: pins,
+    distanceMeters: totalDistance(pts),
+    durationSeconds: Math.max(1, elapsed),
+    createdAt: new Date().toISOString(),
+    isCloudBackedUp: state.settings.defaultCloudSync,
+    ownerId: ownerId(),
+  };
+
+  state.routes.unshift(route);
+  saveLocalRoutes();
+  renderRoutes();
+
+  if (route.isCloudBackedUp) {
+    await uploadRouteToCloud(route);
+  }
+  showToast(`Saved "${route.name}"`);
+  switchTab('routes');
+}
+
+function cancelRecording() {
+  if (!state.recording) return;
+  clearInterval(state.recording.timerId);
+  clearInterval(state.recording.simId);
+  state.recording = null;
+  if (recLine) map.removeLayer(recLine);
+  recPinMarkers.forEach((m) => map.removeLayer(m));
+  recPinMarkers = [];
+  document.getElementById('recorder-active-ui').classList.add('hidden');
+  document.getElementById('recorder-idle-ui').classList.remove('hidden');
+}
+
+// ---------- Standard Destination Search (temporary, never saved) ----------
+let searchDebounce = null;
+const destInput = document.getElementById('dest-search-input');
+const searchResultsEl = document.getElementById('search-results');
+
+destInput.addEventListener('input', () => {
+  const q = destInput.value.trim();
+  document.getElementById('dest-clear-btn').classList.toggle('hidden', !q);
+  clearTimeout(searchDebounce);
+  if (q.length < 3) {
+    searchResultsEl.classList.add('hidden');
+    return;
+  }
+  searchDebounce = setTimeout(async () => {
+    try {
+      const resp = await fetch(
+        `https://nominatim.openstreetmap.org/search?format=json&limit=5&q=${encodeURIComponent(q)}`
+      );
+      const items = await resp.json();
+      searchResultsEl.innerHTML = '';
+      if (!items.length) {
+        searchResultsEl.classList.add('hidden');
+        return;
+      }
+      items.forEach((item) => {
+        const btn = document.createElement('button');
+        btn.className = 'search-result-item';
+        btn.textContent = item.display_name;
+        btn.onclick = () => startStandardRoute(parseFloat(item.lat), parseFloat(item.lon), item.display_name);
+        searchResultsEl.appendChild(btn);
+      });
+      searchResultsEl.classList.remove('hidden');
+    } catch (_) {}
+  }, 380);
+});
+
+document.getElementById('dest-clear-btn').onclick = () => {
+  destInput.value = '';
+  document.getElementById('dest-clear-btn').classList.add('hidden');
+  searchResultsEl.classList.add('hidden');
+  if (stdLine) {
+    map.removeLayer(stdLine);
+    stdLine = null;
+  }
+};
+
+async function startStandardRoute(lat, lng, label) {
+  searchResultsEl.classList.add('hidden');
+  destInput.value = label.split(',')[0];
+  try {
+    const url = `https://router.project-osrm.org/route/v1/driving/${state.userPos.lng},${state.userPos.lat};${lng},${lat}?overview=full&geometries=geojson`;
+    const resp = await fetch(url);
+    const data = await resp.json();
+    const coords = data.routes?.[0]?.geometry?.coordinates;
+    if (!coords) {
+      showToast('No road route found.');
+      return;
+    }
+    const latlngs = coords.map(([lo, la]) => [la, lo]);
+    if (stdLine) map.removeLayer(stdLine);
+    stdLine = L.polyline(latlngs, { color: '#0A84FF', weight: 5, dashArray: '8 8' }).addTo(map);
+    map.fitBounds(stdLine.getBounds(), { padding: [60, 140] });
+    showToast('Showing temporary road route (not saved)');
+  } catch (_) {
+    showToast('Could not fetch road route.');
+  }
+}
+
+// ---------- Turn-by-Turn Saved Route Navigation ----------
+function startNavigation(route) {
+  switchTab('record');
+  if (navLine) map.removeLayer(navLine);
+  const latlngs = route.points.map((p) => [p.lat, p.lng]);
+  navLine = L.polyline(latlngs, { color: '#FF5E2B', weight: 6 }).addTo(map);
+  map.fitBounds(navLine.getBounds(), { padding: [60, 160] });
+  state.navigation = { route, announcedLast: -1 };
+
+  document.getElementById('recorder-idle-ui').classList.add('hidden');
+  document.getElementById('recorder-active-ui').classList.add('hidden');
+  document.getElementById('nav-active-ui').classList.remove('hidden');
+
+  speakCue(`Starting ${route.name}`);
+  updateNavigationProgress();
+}
+
+function updateNavigationProgress() {
+  if (!state.navigation) return;
+  const { route } = state.navigation;
+  const pts = route.points;
+  let minDist = Infinity;
+  let closestIdx = 0;
+  for (let i = 0; i < pts.length; i++) {
+    const d = haversineMeters(state.userPos, pts[i]);
+    if (d < minDist) {
+      minDist = d;
+      closestIdx = i;
+    }
+  }
+  const remDist = totalDistance(pts.slice(closestIdx));
+  const pct = Math.round(((closestIdx + 1) / pts.length) * 100);
+  const offRoute = minDist > state.settings.offRouteThresholdMeters;
+
+  document.getElementById('nav-cue-title').textContent = offRoute
+    ? `Off route (${Math.round(minDist)} m)`
+    : closestIdx >= pts.length - 1
+      ? 'Arrived at destination'
+      : `Follow ${route.name}`;
+  document.getElementById('nav-cue-sub').textContent = `${pts.length - closestIdx - 1} segments left`;
+  document.getElementById('nav-rem-dist').textContent = formatDist(remDist);
+  document.getElementById('nav-off-route').textContent = offRoute ? 'Off route' : 'On route';
+  document.getElementById('nav-progress').textContent = `${pct}%`;
+}
+
+function stopNavigation() {
+  state.navigation = null;
+  if (navLine) {
+    map.removeLayer(navLine);
+    navLine = null;
+  }
+  document.getElementById('nav-active-ui').classList.add('hidden');
+  document.getElementById('recorder-idle-ui').classList.remove('hidden');
+}
+
+// ---------- Routes Library UI ----------
+function miniSvg(points) {
+  if (!points || points.length < 2) return '';
+  let minLat = Infinity, maxLat = -Infinity, minLng = Infinity, maxLng = -Infinity;
+  for (const p of points) {
+    if (p.lat < minLat) minLat = p.lat;
+    if (p.lat > maxLat) maxLat = p.lat;
+    if (p.lng < minLng) minLng = p.lng;
+    if (p.lng > maxLng) maxLng = p.lng;
+  }
+  const dx = Math.max(1e-5, maxLng - minLng);
+  const dy = Math.max(1e-5, maxLat - minLat);
+  const coords = points
+    .map((p) => {
+      const x = 10 + ((p.lng - minLng) / dx) * 48;
+      const y = 58 - ((p.lat - minLat) / dy) * 48;
+      return `${x.toFixed(1)},${y.toFixed(1)}`;
+    })
+    .join(' ');
+  return `<svg class="route-mini" viewBox="0 0 68 68"><polyline points="${coords}" fill="none" stroke="#FF5E2B" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+}
+
+function renderRoutes() {
+  const listEl = document.getElementById('routes-list');
+  const q = state.filterQuery.toLowerCase();
+  const filtered = state.routes.filter((r) => {
+    if (state.filterMode === 'cloud' && !r.isCloudBackedUp) return false;
+    if (q && !r.name.toLowerCase().includes(q)) return false;
+    return true;
+  });
+
+  const totalDist = state.routes.reduce((s, r) => s + (r.distanceMeters || 0), 0);
+  document.getElementById('routes-summary').textContent =
+    `${state.routes.length} route${state.routes.length === 1 ? '' : 's'} • ${formatDist(totalDist)} mapped`;
+
+  if (!filtered.length) {
+    listEl.innerHTML = `<div class="route-card"><div class="route-meta">No saved shortcuts yet. Record a route on the Record tab.</div></div>`;
+    return;
+  }
+
+  listEl.innerHTML = '';
+  for (const r of filtered) {
+    const card = document.createElement('div');
+    card.className = 'route-card';
+    card.innerHTML = `
+      <div class="route-card-top">
+        ${miniSvg(r.points)}
+        <div class="flex-1">
+          <div class="route-name">${escapeHtml(r.name)}</div>
+          <div class="route-meta">${formatDist(r.distanceMeters || 0)} • ${formatDuration(r.durationSeconds || 0)} • ${(r.waypoints || []).length} pins${r.isCloudBackedUp ? ' • Cloud' : ''}</div>
+        </div>
+      </div>
+      <div class="route-actions">
+        <button class="btn-accent flex-1" data-act="nav">Navigate</button>
+        <button class="btn-secondary" data-act="rev">Reverse</button>
+        <button class="btn-danger-ghost" data-act="del">Delete</button>
+      </div>
+    `;
+    card.querySelector('[data-act="nav"]').onclick = () => startNavigation(r);
+    card.querySelector('[data-act="rev"]').onclick = () => {
+      const reversed = {
+        ...r,
+        id: crypto.randomUUID(),
+        name: `${r.name} (Reverse)`,
+        points: [...r.points].reverse(),
+        createdAt: new Date().toISOString(),
+      };
+      startNavigation(reversed);
+    };
+    card.querySelector('[data-act="del"]').onclick = async () => {
+      state.routes = state.routes.filter((x) => x.id !== r.id);
+      saveLocalRoutes();
+      renderRoutes();
+      await deleteRouteFromCloud(r.id);
+      showToast(`Deleted "${r.name}"`);
+    };
+    listEl.appendChild(card);
+  }
+}
+
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+// ---------- Settings & Account Card ----------
+function renderAccountCard() {
+  const el = document.getElementById('settings-account-card');
+  const u = state.user;
+  if (u && !u.isAnonymous) {
+    const name = u.displayName || u.email || 'Google User';
+    el.innerHTML = `
+      <div class="settings-row">
+        <div style="display:flex;align-items:center;gap:12px;min-width:0;flex:1;">
+          <div class="avatar-circle">${escapeHtml(name[0].toUpperCase())}</div>
+          <div style="min-width:0;">
+            <div class="row-title">${escapeHtml(name)}</div>
+            <div class="row-sub" style="overflow:hidden;text-overflow:ellipsis;">${escapeHtml(u.email || '')}</div>
+          </div>
+        </div>
+        <button id="settings-signout-btn" class="btn-danger-ghost">Sign out</button>
+      </div>
+    `;
+    document.getElementById('settings-signout-btn').onclick = async () => {
+      await signOut(auth);
+      loadLocalRoutes();
+      showToast('Signed out');
+    };
+  } else {
+    el.innerHTML = `
+      <div class="settings-row">
+        <div>
+          <div class="row-title">Sign in with Google</div>
+          <div class="row-sub">Sync saved shortcuts across devices</div>
+        </div>
+        <button id="settings-signin-btn" class="btn-primary">Sign in</button>
+      </div>
+    `;
+    document.getElementById('settings-signin-btn').onclick = async (e) => {
+      const btn = e.currentTarget;
+      btn.disabled = true;
+      btn.innerHTML = '<span class="spinner"></span>';
+      try {
+        await startGoogleSignIn();
+      } catch (err) {
+        showToast(err.message || 'Sign-in failed');
+        btn.disabled = false;
+        btn.textContent = 'Sign in';
+      }
+    };
+  }
+}
+
+// ---------- Tabs & Events ----------
+function switchTab(name) {
+  document.querySelectorAll('.tab-panel').forEach((p) => p.classList.remove('active'));
+  document.querySelectorAll('.tab-item').forEach((b) => b.classList.remove('active'));
+  document.getElementById(`tab-${name}`).classList.add('active');
+  document.querySelector(`.tab-item[data-tab="${name}"]`).classList.add('active');
+  if (name === 'record') {
+    setTimeout(() => map.invalidateSize(), 60);
+  }
+}
+
+document.querySelectorAll('.tab-item').forEach((btn) => {
+  btn.onclick = () => switchTab(btn.dataset.tab);
+});
+
+document.getElementById('recenter-btn').onclick = () => {
+  map.setView([state.userPos.lat, state.userPos.lng], 17);
+};
+document.getElementById('start-rec-btn').onclick = () => startRecording({ simulate: false });
+document.getElementById('sim-rec-btn').onclick = () => startRecording({ simulate: true });
+document.getElementById('add-pin-btn').onclick = dropPin;
+document.getElementById('stop-save-btn').onclick = stopAndSaveRecording;
+document.getElementById('cancel-rec-btn').onclick = cancelRecording;
+document.getElementById('nav-stop-btn').onclick = stopNavigation;
+document.getElementById('sync-routes-btn').onclick = syncWithCloud;
+
+document.getElementById('routes-filter-input').addEventListener('input', (e) => {
+  state.filterQuery = e.target.value;
+  renderRoutes();
+});
+document.querySelectorAll('.seg-btn').forEach((btn) => {
+  btn.onclick = () => {
+    document.querySelectorAll('.seg-btn').forEach((b) => b.classList.remove('active'));
+    btn.classList.add('active');
+    state.filterMode = btn.dataset.filter;
+    renderRoutes();
+  };
+});
+
+document.getElementById('gpx-import-input').addEventListener('change', async (e) => {
+  const file = e.target.files?.[0];
+  if (!file) return;
+  const text = await file.text();
+  const docXml = new DOMParser().parseFromString(text, 'application/xml');
+  const pts = Array.from(docXml.querySelectorAll('trkpt')).map((el) => ({
+    lat: parseFloat(el.getAttribute('lat')),
+    lng: parseFloat(el.getAttribute('lon')),
+  }));
+  if (pts.length < 2) {
+    showToast('Invalid GPX file');
+    return;
+  }
+  const route = {
+    id: crypto.randomUUID(),
+    name: file.name.replace(/\.gpx$/i, ''),
+    points: pts,
+    waypoints: [],
+    distanceMeters: totalDistance(pts),
+    durationSeconds: 0,
+    createdAt: new Date().toISOString(),
+    isCloudBackedUp: state.settings.defaultCloudSync,
+    ownerId: ownerId(),
+  };
+  state.routes.unshift(route);
+  saveLocalRoutes();
+  renderRoutes();
+  showToast(`Imported "${route.name}"`);
+});
+
+// Settings bindings
+const voiceChk = document.getElementById('set-voice');
+const autoCacheChk = document.getElementById('set-autocache');
+const offRouteSlider = document.getElementById('set-offroute');
+const offRouteVal = document.getElementById('set-offroute-val');
+const cloudChk = document.getElementById('set-cloud');
+
+voiceChk.checked = state.settings.voiceGuidanceEnabled;
+autoCacheChk.checked = state.settings.autoCacheRouteTiles;
+offRouteSlider.value = state.settings.offRouteThresholdMeters;
+offRouteVal.textContent = `${state.settings.offRouteThresholdMeters} m`;
+cloudChk.checked = state.settings.defaultCloudSync;
+
+voiceChk.onchange = () => { state.settings.voiceGuidanceEnabled = voiceChk.checked; saveSettings(); };
+autoCacheChk.onchange = () => { state.settings.autoCacheRouteTiles = autoCacheChk.checked; saveSettings(); };
+offRouteSlider.oninput = () => {
+  state.settings.offRouteThresholdMeters = Number(offRouteSlider.value);
+  offRouteVal.textContent = `${state.settings.offRouteThresholdMeters} m`;
+  saveSettings();
+};
+cloudChk.onchange = () => { state.settings.defaultCloudSync = cloudChk.checked; saveSettings(); };
+
+// Onboarding & Login navigation
+document.getElementById('open-welcome-btn').onclick = () => {
+  document.getElementById('onboarding-view').classList.remove('hidden');
+};
+document.getElementById('onboarding-continue').onclick = () => {
+  localStorage.setItem('rm_onboarding_done_v1', '1');
+  document.getElementById('onboarding-view').classList.add('hidden');
+  document.getElementById('login-view').classList.remove('hidden');
+};
+document.getElementById('onboarding-skip').onclick = () => {
+  localStorage.setItem('rm_onboarding_done_v1', '1');
+  document.getElementById('onboarding-view').classList.add('hidden');
+  document.getElementById('login-view').classList.remove('hidden');
+};
+document.getElementById('login-guest-btn').onclick = () => {
+  document.getElementById('login-view').classList.add('hidden');
+};
+document.getElementById('login-google-btn').onclick = async () => {
+  const btn = document.getElementById('login-google-btn');
+  const errEl = document.getElementById('login-error');
+  errEl.classList.add('hidden');
+  btn.disabled = true;
+  document.getElementById('login-google-label').textContent = 'Signing in...';
+  try {
+    await startGoogleSignIn();
+    document.getElementById('login-view').classList.add('hidden');
+  } catch (err) {
+    errEl.textContent = err.message || 'Google Sign-In failed.';
+    errEl.classList.remove('hidden');
+    btn.disabled = false;
+    document.getElementById('login-google-label').textContent = 'Continue with Google';
+  }
+};
+
+// ---------- Boot ----------
+onAuthStateChanged(auth, (user) => {
+  state.user = user;
+  renderAccountCard();
+  loadLocalRoutes();
+  if (user && !user.isAnonymous) {
+    syncWithCloud();
+  }
+});
+
+(async function boot() {
+  startGpsWatch();
+  renderAccountCard();
+  loadLocalRoutes();
+  await completePendingGoogleRedirect();
+
+  if (!localStorage.getItem('rm_onboarding_done_v1') && !auth.currentUser) {
+    document.getElementById('onboarding-view').classList.remove('hidden');
+  }
+})();
