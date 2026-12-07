@@ -67,6 +67,10 @@ html, body, #app {
   background: #141517;
 }
 
+#map.dark-tiles .leaflet-tile-pane {
+  filter: invert(100%) hue-rotate(180deg) brightness(92%) contrast(90%);
+}
+
 .map-top-bar {
   position: absolute;
   top: max(14px, env(safe-area-inset-top));

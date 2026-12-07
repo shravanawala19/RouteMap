@@ -304,18 +304,20 @@ const map = L.map('map', { zoomControl: false, attributionControl: false }).setV
 );
 
 const MAP_LAYERS = [
-  { name: 'Street', url: 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png' },
-  { name: 'Dark', url: 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png' },
-  { name: 'Satellite', url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}' },
+  { name: 'Street', url: 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', dark: false },
+  { name: 'Dark', url: 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', dark: true },
+  { name: 'Satellite', url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', dark: false },
 ];
 
 let tileLayer = L.tileLayer(MAP_LAYERS[0].url, { maxZoom: 19 }).addTo(map);
 
 document.getElementById('map-layer-btn').onclick = () => {
   state.mapStyleIdx = (state.mapStyleIdx + 1) % MAP_LAYERS.length;
+  const layerCfg = MAP_LAYERS[state.mapStyleIdx];
   map.removeLayer(tileLayer);
-  tileLayer = L.tileLayer(MAP_LAYERS[state.mapStyleIdx].url, { maxZoom: 19 }).addTo(map);
-  showToast(`Map style: ${MAP_LAYERS[state.mapStyleIdx].name}`);
+  tileLayer = L.tileLayer(layerCfg.url, { maxZoom: 19 }).addTo(map);
+  document.getElementById('map').classList.toggle('dark-tiles', layerCfg.dark);
+  showToast(`Map style: ${layerCfg.name}`);
 };
 
 const userMarker = L.circleMarker([state.userPos.lat, state.userPos.lng], {
