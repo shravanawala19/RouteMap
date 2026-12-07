@@ -105,30 +105,31 @@
         <div id="map"></div>
 
         <div class="map-top-bar">
-          <div class="search-pill glass">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-            <input id="dest-search-input" type="search" placeholder="Navigate to..." autocomplete="off" />
-            <button id="dest-clear-btn" class="icon-clear hidden" aria-label="Clear search">&times;</button>
+          <div class="map-top-left">
+            <div class="status-pill glass" id="gps-status-pill">
+              <span class="dot-live"></span>
+              <span id="gps-status-text">Location live</span>
+            </div>
+            <div class="search-pill glass">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+              <input id="dest-search-input" type="search" placeholder="Navigate to..." autocomplete="off" />
+              <button id="dest-clear-btn" class="icon-clear hidden" aria-label="Clear search">&times;</button>
+            </div>
+            <button id="friends-btn" class="fab glass" title="Live location sharing">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5c-1.66 0-3 1.34-3 3s1.34 3 3 3zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5C6.34 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5zm8 0c-.29 0-.62.02-.97.05 1.16.84 1.97 1.97 1.97 3.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z"/></svg>
+            </button>
           </div>
-          <div class="status-pill glass" id="gps-status-pill">
-            <span class="dot-live"></span>
-            <span id="gps-status-text">GPS ready</span>
+          <div class="map-ctrl-stack glass">
+            <button id="map-layer-btn" class="ctrl-icon-btn" title="Switch map style">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M11.99 18.54l-7.37-5.73L3 14.07l9 7 9-7-1.63-1.27-7.38 5.74zM12 16l7.36-5.73L21 9l-9-7-9 7 1.63 1.27L12 16z"/></svg>
+            </button>
+            <button id="recenter-btn" class="ctrl-icon-btn blue" title="Center on my location">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M21 3L3 10.53v.98l6.84 2.65L12.48 21h.98L21 3z"/></svg>
+            </button>
           </div>
-          <button id="friends-btn" class="fab glass" title="Live location sharing">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
-          </button>
         </div>
 
         <div id="search-results" class="search-results glass hidden"></div>
-
-        <div class="map-fab-col">
-          <button id="map-layer-btn" class="fab glass" title="Switch map style">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>
-          </button>
-          <button id="recenter-btn" class="fab glass" title="Center on my location">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="3 11 22 2 13 21 11 13 3 11"/></svg>
-          </button>
-        </div>
 
         <!-- Bottom Recorder / Active Navigation Card -->
         <div class="bottom-sheet glass" id="record-sheet">
@@ -141,8 +142,14 @@
               </div>
             </div>
             <div class="btn-row">
-              <button id="start-rec-btn" class="btn-primary flex-1">Start Recording</button>
-              <button id="sim-rec-btn" class="btn-secondary">Simulate</button>
+              <button id="start-rec-btn" class="btn-primary flex-1">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4" fill="currentColor"/></svg>
+                <span>Start Recording</span>
+              </button>
+              <button id="sim-rec-btn" class="btn-secondary">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+                <span>Simulate</span>
+              </button>
             </div>
           </div>
 
