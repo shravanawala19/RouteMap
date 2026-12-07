@@ -958,7 +958,6 @@ document.getElementById('friends-btn').onclick = () => {
   friendsModalEl.classList.remove('hidden', 'closing');
   renderLiveSessions();
 };
-document.getElementById('friends-close-btn').onclick = closeFriendsModal;
 friendsModalEl.addEventListener('click', (e) => {
   if (e.target === friendsModalEl) closeFriendsModal();
 });
