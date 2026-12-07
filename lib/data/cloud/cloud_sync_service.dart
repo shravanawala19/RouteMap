@@ -27,6 +27,7 @@ class CloudSyncService {
   CloudSyncService();
 
   bool _initialized = false;
+  Future<bool>? _initFuture;
   String? _lastError;
 
   bool get isAvailable => _initialized;
@@ -73,8 +74,12 @@ class CloudSyncService {
 
   /// Attempts to initialize Firebase from native config files or `--dart-define`
   /// web options (`FIREBASE_API_KEY`, `FIREBASE_APP_ID`, etc.).
-  Future<bool> tryInitialize() async {
-    if (_initialized) return true;
+  Future<bool> tryInitialize() {
+    if (_initialized) return Future.value(true);
+    return _initFuture ??= _doInitialize();
+  }
+
+  Future<bool> _doInitialize() async {
     try {
       if (Firebase.apps.isEmpty) {
         const apiKey = String.fromEnvironment('FIREBASE_API_KEY');
@@ -100,9 +105,15 @@ class CloudSyncService {
       _initialized = true;
       _lastError = null;
       return true;
-    } catch (_) {
+    } catch (e) {
+      if (Firebase.apps.isNotEmpty) {
+        _initialized = true;
+        _lastError = null;
+        return true;
+      }
       _initialized = false;
-      _lastError = 'Firebase not configured yet (running in Local-First mode).';
+      _initFuture = null;
+      _lastError = 'Firebase OAuth unavailable: $e';
       return false;
     }
   }
@@ -170,7 +181,8 @@ class CloudSyncService {
 
   Future<String?> signInWithGoogle() async {
     if (!await tryInitialize()) {
-      return 'Firebase OAuth is not configured on this build yet. Add Firebase config to enable Google Sign-In.';
+      return _lastError ??
+          'Firebase OAuth is not configured on this build yet. Add Firebase config to enable Google Sign-In.';
     }
     try {
       final provider = GoogleAuthProvider()..addScope('email');
@@ -190,7 +202,8 @@ class CloudSyncService {
 
   Future<String?> signInWithApple() async {
     if (!await tryInitialize()) {
-      return 'Firebase OAuth is not configured on this build yet. Add Firebase config to enable Sign in with Apple.';
+      return _lastError ??
+          'Firebase OAuth is not configured on this build yet. Add Firebase config to enable Sign in with Apple.';
     }
     try {
       final provider = OAuthProvider('apple.com')
