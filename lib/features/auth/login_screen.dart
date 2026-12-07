@@ -27,14 +27,17 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     final service = ref.read(cloudSyncServiceProvider);
     final err = await service.signInWithGoogle();
     if (err == null) {
-      if (service.currentAccount == null) {
-        // Web redirect in progress; if browser stays on page after 4s, recover UI.
-        await Future<void>.delayed(const Duration(seconds: 4));
-        if (mounted && service.currentAccount == null) {
+      if (service.currentAccount == null ||
+          service.currentAccount!.isAnonymous) {
+        // Web redirect in progress; if browser stays on page after 3s, recover UI.
+        await Future<void>.delayed(const Duration(seconds: 3));
+        if (mounted &&
+            (service.currentAccount == null ||
+                service.currentAccount!.isAnonymous)) {
           setState(() {
             _busy = false;
             _error =
-                'Could not open sign-in window. Allow popups for this site or open in Chrome/Safari.';
+                'Google Sign-In did not open automatically. Tap Continue with Google again or open in Safari/Chrome.';
           });
         }
         return;
