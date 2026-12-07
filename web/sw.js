@@ -1,4 +1,4 @@
-const SHELL_CACHE = 'routemap-shell-v3';
+const SHELL_CACHE = 'routemap-shell-v4';
 const TILE_CACHE = 'routemap-tiles-v1';
 
 self.addEventListener('install', (event) => {
@@ -38,6 +38,11 @@ self.addEventListener('fetch', (event) => {
         }
       })
     );
+    return;
+  }
+
+  // Never intercept Firebase Auth proxy routes
+  if (url.origin === self.location.origin && url.pathname.startsWith('/__/')) {
     return;
   }
 

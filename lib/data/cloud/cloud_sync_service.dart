@@ -1,7 +1,8 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform, kIsWeb;
 import '../../domain/models/saved_route.dart';
 
 class CloudAccount {
@@ -89,13 +90,19 @@ class CloudSyncService {
         const authDomain = String.fromEnvironment('FIREBASE_AUTH_DOMAIN');
 
         if (apiKey.isNotEmpty && appId.isNotEmpty && projectId.isNotEmpty) {
+          // Use same-origin authDomain on routemap-eight.vercel.app (proxied via vercel.json)
+          // so iOS Safari ITP never blocks signInWithRedirect storage.
+          final effectiveAuthDomain = kIsWeb &&
+                  Uri.base.host == 'routemap-eight.vercel.app'
+              ? 'routemap-eight.vercel.app'
+              : (authDomain.isNotEmpty ? authDomain : null);
           await Firebase.initializeApp(
             options: FirebaseOptions(
               apiKey: apiKey,
               appId: appId,
               messagingSenderId: senderId,
               projectId: projectId,
-              authDomain: authDomain.isNotEmpty ? authDomain : null,
+              authDomain: effectiveAuthDomain,
             ),
           );
         } else {
@@ -150,10 +157,26 @@ class CloudSyncService {
     return msg;
   }
 
+  bool get _isMobileWeb =>
+      kIsWeb &&
+      (defaultTargetPlatform == TargetPlatform.iOS ||
+          defaultTargetPlatform == TargetPlatform.android);
+
   Future<String?> _signInWebWithPopupOrRedirect(AuthProvider provider) async {
+    if (_isMobileWeb) {
+      try {
+        await FirebaseAuth.instance
+            .signInWithRedirect(provider)
+            .timeout(const Duration(seconds: 8));
+        _lastError = null;
+        return null;
+      } on FirebaseAuthException catch (e) {
+        return _friendlyAuthError(e);
+      } catch (e) {
+        return 'Sign-in redirect failed: $e';
+      }
+    }
     try {
-      // Call signInWithPopup synchronously from the user tap (no prior await)
-      // so mobile Safari/Chrome allow the OAuth window and avoid ITP redirect issues.
       await FirebaseAuth.instance.signInWithPopup(provider);
       _lastError = null;
       return null;

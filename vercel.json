@@ -2,6 +2,14 @@
   "buildCommand": "bash vercel-build.sh",
   "outputDirectory": "build/web",
   "rewrites": [
+    {
+      "source": "/__/auth/:path*",
+      "destination": "https://routemap-app-16898.firebaseapp.com/__/auth/:path*"
+    },
+    {
+      "source": "/__/firebase/init.json",
+      "destination": "https://routemap-app-16898.firebaseapp.com/__/firebase/init.json"
+    },
     { "source": "/(.*)", "destination": "/index.html" }
   ]
 }
