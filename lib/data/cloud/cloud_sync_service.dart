@@ -4,6 +4,13 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart'
     show TargetPlatform, defaultTargetPlatform, kIsWeb;
 import '../../domain/models/saved_route.dart';
+import 'web_oauth_redirect.dart';
+
+const String _googleWebClientId = String.fromEnvironment(
+  'GOOGLE_WEB_CLIENT_ID',
+  defaultValue:
+      '51118516994-iam9jhqlfuueeatl836slsn39n51s9eo.apps.googleusercontent.com',
+);
 
 class CloudAccount {
   const CloudAccount({
@@ -125,11 +132,25 @@ class CloudSyncService {
     }
   }
 
-  /// Completes any pending web OAuth redirect (`signInWithRedirect`) on page load.
+  /// Completes any pending web OAuth redirect (direct Google `id_token` hash
+  /// or Firebase `getRedirectResult`) on page load.
   Future<String?> consumeWebRedirectResult() async {
     if (!kIsWeb) return null;
     if (!await tryInitialize()) return null;
     try {
+      final hashParams = consumeWebOAuthHashParams();
+      final oauthError = hashParams['error'];
+      if (oauthError != null && oauthError.isNotEmpty) {
+        final desc = hashParams['error_description'] ?? oauthError;
+        return 'Google sign-in failed: $desc';
+      }
+      final idToken = hashParams['id_token'];
+      if (idToken != null && idToken.isNotEmpty) {
+        final credential = GoogleAuthProvider.credential(idToken: idToken);
+        await FirebaseAuth.instance.signInWithCredential(credential);
+        _lastError = null;
+        return null;
+      }
       await FirebaseAuth.instance.getRedirectResult();
       _lastError = null;
       return null;
@@ -212,10 +233,24 @@ class CloudSyncService {
           'Firebase OAuth is not configured on this build yet. Add Firebase config to enable Google Sign-In.';
     }
     try {
-      final provider = GoogleAuthProvider()..addScope('email');
       if (kIsWeb) {
-        return await _signInWebWithPopupOrRedirect(provider);
+        // Direct top-level Google OAuth 2.0 id_token redirect:
+        // Zero popups, zero hidden iframes, works on iOS Safari, Android Chrome, and PWAs.
+        final redirectUri = '${Uri.base.origin}/';
+        final nonce = DateTime.now().microsecondsSinceEpoch.toRadixString(36);
+        final authUri = Uri.https('accounts.google.com', '/o/oauth2/v2/auth', {
+          'client_id': _googleWebClientId,
+          'redirect_uri': redirectUri,
+          'response_type': 'id_token',
+          'scope': 'openid email profile',
+          'nonce': nonce,
+          'prompt': 'select_account',
+        });
+        launchWebOAuthUrl(authUri.toString());
+        _lastError = null;
+        return null;
       } else {
+        final provider = GoogleAuthProvider()..addScope('email');
         await FirebaseAuth.instance.signInWithProvider(provider);
       }
       _lastError = null;
