@@ -108,11 +108,6 @@ html, body, #app {
   border: none;
   color: var(--text-2);
   font-size: 20px;
-  min-width: 44px;
-  min-height: 44px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
   cursor: pointer;
 }
 
@@ -279,52 +274,40 @@ button, label.btn-chip {
 
 .btn-primary, .btn-accent, .btn-secondary, .btn-danger-ghost, .btn-text, .btn-chip {
   border: none;
-  border-radius: 10px;
+  border-radius: 14px;
   padding: 12px 16px;
   font-size: 15px;
-  font-weight: 500;
+  font-weight: 600;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 8px;
-  transition: background-color 160ms ease-out, opacity 160ms ease-out, transform 120ms ease-out;
-}
-
-button:focus-visible, input:focus-visible, label.btn-chip:focus-visible {
-  outline: 2px solid rgba(244, 244, 242, 0.45);
-  outline-offset: 2px;
-}
-
-.btn-primary:active, .btn-accent:active, .btn-secondary:active {
-  transform: scale(0.985);
+  transition: opacity 0.15s ease;
 }
 
 .btn-primary:disabled, .btn-accent:disabled {
-  opacity: 0.55;
+  opacity: 0.6;
   cursor: default;
 }
 
 .btn-primary {
-  background: var(--text);
-  color: var(--bg);
-  font-weight: 600;
+  background: var(--blue);
+  color: #fff;
 }
 
 .btn-accent {
   background: var(--orange);
-  color: #141517;
-  font-weight: 600;
+  color: #fff;
 }
 
 .btn-secondary {
   background: var(--surface-raised);
   color: var(--text);
-  border: 1px solid var(--border);
 }
 
 .btn-danger-ghost {
-  background: rgba(255, 69, 58, 0.12);
+  background: rgba(255, 69, 58, 0.14);
   color: var(--danger);
 }
 
@@ -337,11 +320,9 @@ button:focus-visible, input:focus-visible, label.btn-chip:focus-visible {
 .btn-chip {
   background: var(--surface-raised);
   color: var(--text);
-  border: 1px solid var(--border);
-  padding: 10px 14px;
-  min-height: 44px;
+  padding: 8px 12px;
   font-size: 13px;
-  border-radius: 10px;
+  border-radius: 12px;
 }
 
 .full {
@@ -365,7 +346,7 @@ button:focus-visible, input:focus-visible, label.btn-chip:focus-visible {
 
 .page-title {
   font-size: 28px;
-  font-weight: 600;
+  font-weight: 700;
   letter-spacing: -0.6px;
 }
 
@@ -436,8 +417,8 @@ button:focus-visible, input:focus-visible, label.btn-chip:focus-visible {
 .route-card {
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 16px;
-  padding: 16px;
+  border-radius: 18px;
+  padding: 14px;
 }
 
 .route-card-top {
@@ -477,15 +458,15 @@ button:focus-visible, input:focus-visible, label.btn-chip:focus-visible {
   font-size: 13px;
   font-weight: 500;
   color: var(--text-2);
-  margin: 24px 0 8px 4px;
+  margin: 22px 0 8px 4px;
 }
 
 .settings-card {
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 16px;
+  border-radius: 18px;
   overflow: hidden;
-  margin-top: 12px;
+  margin-top: 14px;
 }
 
 .settings-row {
@@ -600,12 +581,12 @@ button:focus-visible, input:focus-visible, label.btn-chip:focus-visible {
 .tab-bar {
   position: fixed;
   left: 50%;
-  bottom: calc(16px + env(safe-area-inset-bottom));
+  bottom: calc(14px + env(safe-area-inset-bottom));
   transform: translateX(-50%);
-  width: min(340px, calc(100% - 32px));
+  width: min(340px, calc(100% - 40px));
   z-index: 600;
-  border-radius: 28px;
-  padding: 4px;
+  border-radius: 32px;
+  padding: 5px;
   display: grid;
   grid-template-columns: repeat(3, 1fr);
   gap: 4px;
@@ -615,25 +596,24 @@ button:focus-visible, input:focus-visible, label.btn-chip:focus-visible {
   background: transparent;
   border: none;
   color: var(--text-2);
-  border-radius: 24px;
+  border-radius: 26px;
   padding: 8px 4px;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 4px;
-  font-size: 12px;
+  gap: 3px;
+  font-size: 11px;
   font-weight: 500;
   cursor: pointer;
-  transition: background-color 160ms ease-out, color 160ms ease-out;
 }
 
 .tab-item.active {
-  background: rgba(244, 244, 242, 0.12);
-  color: var(--text);
+  background: rgba(255, 255, 255, 0.14);
+  color: #fff;
 }
 
 .tab-item.active svg {
-  stroke: var(--text);
+  stroke: var(--blue);
 }
 
 /* Onboarding & Login Overlay */
@@ -670,7 +650,7 @@ button:focus-visible, input:focus-visible, label.btn-chip:focus-visible {
 
 .hero-title {
   font-size: 28px;
-  font-weight: 600;
+  font-weight: 700;
   letter-spacing: -0.6px;
 }
 
@@ -697,22 +677,18 @@ button:focus-visible, input:focus-visible, label.btn-chip:focus-visible {
 }
 
 .feature-badge {
-  width: 40px;
-  height: 40px;
-  border-radius: 10px;
-  background: var(--surface-raised);
-  border: 1px solid var(--border);
-  color: var(--text-2);
+  width: 42px;
+  height: 42px;
+  border-radius: 12px;
   display: flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
 }
 
-.feature-badge.orange, .feature-badge.blue, .feature-badge.green {
-  background: var(--surface-raised);
-  color: var(--text-2);
-}
+.feature-badge.orange { background: rgba(255, 94, 43, 0.16); color: var(--orange); }
+.feature-badge.blue { background: rgba(10, 132, 255, 0.16); color: var(--blue); }
+.feature-badge.green { background: rgba(48, 209, 88, 0.16); color: var(--green); }
 
 .feature-title {
   font-size: 15px;
@@ -735,8 +711,8 @@ button:focus-visible, input:focus-visible, label.btn-chip:focus-visible {
 }
 
 .google-g {
-  font-weight: 600;
-  font-size: 16px;
+  font-weight: 800;
+  font-size: 18px;
 }
 
 .error-banner {
@@ -768,14 +744,13 @@ button:focus-visible, input:focus-visible, label.btn-chip:focus-visible {
   width: 44px;
   height: 44px;
   border-radius: 50%;
-  background: var(--surface-raised);
-  border: 1px solid var(--border);
-  color: var(--text);
+  background: var(--blue);
+  color: #fff;
   display: flex;
   align-items: center;
   justify-content: center;
-  font-weight: 600;
-  font-size: 16px;
+  font-weight: 700;
+  font-size: 18px;
   flex-shrink: 0;
 }
 
@@ -794,7 +769,7 @@ button:focus-visible, input:focus-visible, label.btn-chip:focus-visible {
 
 .nav-cue-title {
   font-size: 18px;
-  font-weight: 600;
+  font-weight: 700;
   color: var(--orange);
 }
 
@@ -809,20 +784,19 @@ button:focus-visible, input:focus-visible, label.btn-chip:focus-visible {
   width: 32px;
   height: 32px;
   border-radius: 8px;
-  background: var(--surface-raised);
-  border: 1px solid var(--border);
   display: flex;
   align-items: center;
   justify-content: center;
-  color: var(--text-2);
+  color: #fff;
   flex-shrink: 0;
 }
 
-.squircle.blue, .squircle.green, .squircle.orange,
-.squircle.indigo, .squircle.cyan, .squircle.amber {
-  background: var(--surface-raised);
-  color: var(--text-2);
-}
+.squircle.blue { background: var(--blue); }
+.squircle.green { background: var(--green); }
+.squircle.orange { background: var(--orange); }
+.squircle.indigo { background: #5e5ce6; }
+.squircle.cyan { background: #32ade6; }
+.squircle.amber { background: #ff9f0a; }
 
 .modal-backdrop {
   position: fixed;
@@ -873,30 +847,4 @@ button:focus-visible, input:focus-visible, label.btn-chip:focus-visible {
   display: flex;
   gap: 8px;
   margin-top: 12px;
-}
-
-/* Apple HIG Accessibility Fallbacks (Reduce Transparency, Increase Contrast, Reduce Motion) */
-@media (prefers-reduced-transparency: reduce) {
-  .glass {
-    background: #1c1d20;
-    backdrop-filter: none;
-    -webkit-backdrop-filter: none;
-  }
-}
-
-@media (prefers-contrast: more) {
-  :root {
-    --text-2: #c8cbd2;
-    --border: rgba(244, 244, 242, 0.28);
-  }
-  .glass {
-    background: rgba(20, 21, 23, 0.96);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after {
-    animation-duration: 0.01ms !important;
-    transition-duration: 0.01ms !important;
-  }
 }
