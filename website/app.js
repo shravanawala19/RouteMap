@@ -659,7 +659,14 @@ function renderRoutes() {
     `${state.routes.length} route${state.routes.length === 1 ? '' : 's'} • ${formatDist(totalDist)} mapped`;
 
   if (!filtered.length) {
-    listEl.innerHTML = `<div class="route-card"><div class="route-meta">No saved shortcuts yet. Record a route on the Record tab.</div></div>`;
+    listEl.innerHTML = `
+      <div class="routes-empty">
+        <div class="empty-icon-box">
+          <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>
+        </div>
+        <div class="empty-title">No saved routes yet</div>
+        <div class="empty-sub">Record a shortcut on the Record tab or import a GPX file to reuse it anytime.</div>
+      </div>`;
     return;
   }
 
@@ -676,7 +683,7 @@ function renderRoutes() {
         </div>
       </div>
       <div class="route-actions">
-        <button class="btn-accent flex-1" data-act="nav">Navigate</button>
+        <button class="btn-primary flex-1" data-act="nav">Navigate</button>
         <button class="btn-secondary" data-act="rev">Reverse</button>
         <button class="btn-secondary" data-act="gpx">GPX</button>
         <button class="btn-danger-ghost" data-act="del">Delete</button>

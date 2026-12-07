@@ -438,21 +438,21 @@ button, label.btn-chip {
 .segmented-control {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 6px;
+  gap: 4px;
   background: var(--surface);
-  padding: 4px;
-  border-radius: 14px;
-  margin-bottom: 16px;
+  padding: 3px;
+  border-radius: 10px;
+  margin-bottom: 14px;
 }
 
 .seg-btn {
   background: transparent;
   border: none;
   color: var(--text-2);
-  padding: 9px;
-  border-radius: 10px;
-  font-size: 14px;
-  font-weight: 600;
+  padding: 8px;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 500;
   cursor: pointer;
 }
 
@@ -461,10 +461,67 @@ button, label.btn-chip {
   color: var(--text);
 }
 
+.header-pill-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 14px;
+  border-radius: 20px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.header-pill-btn.accent {
+  background: rgba(10, 132, 255, 0.14);
+  border-color: rgba(10, 132, 255, 0.42);
+  color: var(--blue);
+}
+
+.routes-empty {
+  min-height: 52vh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 28px;
+}
+
+.empty-icon-box {
+  width: 64px;
+  height: 64px;
+  border-radius: 18px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--blue);
+  margin-bottom: 14px;
+}
+
+.empty-title {
+  font-size: 17px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.empty-sub {
+  margin-top: 6px;
+  font-size: 13.5px;
+  color: var(--text-2);
+  max-width: 340px;
+  line-height: 1.35;
+}
+
 .routes-list {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 14px;
 }
 
 .route-card {
