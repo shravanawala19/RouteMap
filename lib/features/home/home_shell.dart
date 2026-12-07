@@ -26,6 +26,7 @@ class _HomeShellState extends ConsumerState<HomeShell> {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       final cloud = ref.read(cloudSyncServiceProvider);
+      final hadPendingOAuth = cloud.hasPendingWebOAuthHash;
       await cloud.tryInitialize();
       final redirectErr = await cloud.consumeWebRedirectResult();
       if (redirectErr != null && mounted) {
@@ -36,6 +37,15 @@ class _HomeShellState extends ConsumerState<HomeShell> {
 
       final account = cloud.currentAccount;
       if (account != null && !account.isAnonymous) {
+        if (hadPendingOAuth && mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                'Signed in as ${account.email ?? account.displayName ?? 'RouteMap user'}',
+              ),
+            ),
+          );
+        }
         await ref.read(routeRepositoryProvider).syncWithCloud();
         final uname =
             await ref.read(liveLocationServiceProvider).getMyUsername();

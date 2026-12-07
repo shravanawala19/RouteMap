@@ -6,15 +6,14 @@ void launchWebOAuthUrl(String url) {
 }
 
 /// Reads OAuth response parameters (`id_token`, `error`, `error_description`)
-/// captured by `index.html` in `sessionStorage` (before Flutter's router wipes
-/// `location.hash`), falling back to `window.location.hash`.
-Map<String, String> consumeWebOAuthHashParams() {
+/// captured by `index.html` in `sessionStorage` without deleting them yet,
+/// so an interrupted page load cannot lose the token before Firebase finishes signing in.
+Map<String, String> peekWebOAuthHashParams() {
   String rawHash = '';
   try {
     final stored = web.window.sessionStorage.getItem('rm_oauth_hash');
     if (stored != null && stored.isNotEmpty) {
       rawHash = stored;
-      web.window.sessionStorage.removeItem('rm_oauth_hash');
     }
   } catch (_) {}
 
@@ -29,9 +28,18 @@ Map<String, String> consumeWebOAuthHashParams() {
   final params = Uri.splitQueryString(fragment);
   if (web.window.location.hash.contains('id_token=') ||
       web.window.location.hash.contains('error=')) {
+    try {
+      web.window.sessionStorage.setItem('rm_oauth_hash', rawHash);
+    } catch (_) {}
     final cleanUrl =
         '${web.window.location.origin}${web.window.location.pathname}${web.window.location.search}';
     web.window.history.replaceState(null, '', cleanUrl);
   }
   return params;
+}
+
+void clearWebOAuthHashParams() {
+  try {
+    web.window.sessionStorage.removeItem('rm_oauth_hash');
+  } catch (_) {}
 }

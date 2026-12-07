@@ -133,15 +133,18 @@ class CloudSyncService {
     }
   }
 
+  bool get hasPendingWebOAuthHash => kIsWeb && peekWebOAuthHashParams().isNotEmpty;
+
   /// Completes any pending web OAuth redirect (direct Google `id_token` hash
   /// or Firebase `getRedirectResult`) on page load.
   Future<String?> consumeWebRedirectResult() async {
     if (!kIsWeb) return null;
     if (!await tryInitialize()) return null;
     try {
-      final hashParams = consumeWebOAuthHashParams();
+      final hashParams = peekWebOAuthHashParams();
       final oauthError = hashParams['error'];
       if (oauthError != null && oauthError.isNotEmpty) {
+        clearWebOAuthHashParams();
         final desc = hashParams['error_description'] ?? oauthError;
         return 'Google sign-in failed: $desc';
       }
@@ -149,6 +152,7 @@ class CloudSyncService {
       if (idToken != null && idToken.isNotEmpty) {
         final credential = GoogleAuthProvider.credential(idToken: idToken);
         await FirebaseAuth.instance.signInWithCredential(credential);
+        clearWebOAuthHashParams();
         _lastError = null;
         return null;
       }
@@ -156,6 +160,7 @@ class CloudSyncService {
       _lastError = null;
       return null;
     } on FirebaseAuthException catch (e) {
+      clearWebOAuthHashParams();
       return _friendlyAuthError(e);
     } catch (e) {
       return '$e';
@@ -340,6 +345,7 @@ class CloudSyncService {
       final trimmedName = displayName?.trim();
       if (trimmedName != null && trimmedName.isNotEmpty) {
         await cred.user?.updateDisplayName(trimmedName);
+        await cred.user?.reload();
       }
       _lastError = null;
       return null;
