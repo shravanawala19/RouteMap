@@ -459,8 +459,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 children: [
                   Expanded(
                     child: FilledButton.icon(
-                      onPressed:
-                          _authBusy ? null : () => _handleOAuth(isApple: false),
+                      onPressed: _authBusy ? null : _handleGoogleSignIn,
                       icon: _authBusy
                           ? const SizedBox(
                               width: 16,
@@ -477,22 +476,12 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   const SizedBox(width: 10),
                   Expanded(
                     child: OutlinedButton.icon(
-                      onPressed:
-                          _authBusy ? null : () => _handleOAuth(isApple: true),
-                      icon: const Icon(Icons.apple, size: 18),
-                      label: const Text('Apple'),
+                      onPressed: _authBusy ? null : _handleEmailSignIn,
+                      icon: const Icon(CupertinoIcons.mail, size: 18),
+                      label: const Text('Email'),
                     ),
                   ),
                 ],
-              ),
-              const SizedBox(height: 10),
-              SizedBox(
-                width: double.infinity,
-                child: OutlinedButton.icon(
-                  onPressed: _authBusy ? null : _handleEmailSignIn,
-                  icon: const Icon(CupertinoIcons.mail, size: 18),
-                  label: const Text('Continue with Email'),
-                ),
               ),
             ],
           ),
@@ -514,13 +503,11 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     await _loadMeta();
   }
 
-  Future<void> _handleOAuth({required bool isApple}) async {
+  Future<void> _handleGoogleSignIn() async {
     setState(() => _authBusy = true);
     try {
       final service = ref.read(cloudSyncServiceProvider);
-      final err = isApple
-          ? await service.signInWithApple()
-          : await service.signInWithGoogle();
+      final err = await service.signInWithGoogle();
       if (err == null) {
         if (service.currentAccount == null) return;
         await ref.read(routeRepositoryProvider).syncWithCloud();

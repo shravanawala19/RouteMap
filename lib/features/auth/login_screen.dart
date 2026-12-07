@@ -19,15 +19,13 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   bool _busy = false;
   String? _error;
 
-  Future<void> _signIn({required bool isApple}) async {
+  Future<void> _signInWithGoogle() async {
     setState(() {
       _busy = true;
       _error = null;
     });
     final service = ref.read(cloudSyncServiceProvider);
-    final err = isApple
-        ? await service.signInWithApple()
-        : await service.signInWithGoogle();
+    final err = await service.signInWithGoogle();
     if (err == null) {
       if (service.currentAccount == null) {
         // Web redirect in progress; if browser stays on page after 4s, recover UI.
@@ -166,7 +164,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                   SizedBox(
                     width: double.infinity,
                     child: FilledButton.icon(
-                      onPressed: _busy ? null : () => _signIn(isApple: false),
+                      onPressed: _busy ? null : _signInWithGoogle,
                       icon: _busy
                           ? const SizedBox(
                               width: 16,
@@ -178,15 +176,6 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                             )
                           : const Icon(Icons.g_mobiledata_rounded, size: 24),
                       label: const Text('Continue with Google'),
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  SizedBox(
-                    width: double.infinity,
-                    child: OutlinedButton.icon(
-                      onPressed: _busy ? null : () => _signIn(isApple: true),
-                      icon: const Icon(Icons.apple, size: 20),
-                      label: const Text('Continue with Apple'),
                     ),
                   ),
                   const SizedBox(height: 10),
