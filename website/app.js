@@ -800,28 +800,56 @@ function subscribeLiveSessions() {
     updatePeerMarkers();
     return;
   }
-  const q = query(
-    collection(db, 'live_location_sessions'),
-    where('participants', 'array-contains', state.user.uid)
-  );
-  state.sessionsUnsub = onSnapshot(q, (snap) => {
-    state.sessions = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+  const uid = state.user.uid;
+  let fromDocs = [];
+  let toDocs = [];
+  const emit = () => {
+    const byId = new Map();
+    for (const s of [...fromDocs, ...toDocs]) {
+      if (s.status !== 'ended' && s.status !== 'declined') {
+        byId.set(s.id, s);
+      }
+    }
+    state.sessions = Array.from(byId.values()).sort(
+      (a, b) => (b.updatedAtMs || 0) - (a.updatedAtMs || 0)
+    );
     renderLiveSessions();
     updatePeerMarkers();
-  });
+  };
+  const unsub1 = onSnapshot(
+    query(collection(db, 'live_location_sessions'), where('fromUid', '==', uid)),
+    (snap) => {
+      fromDocs = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      emit();
+    }
+  );
+  const unsub2 = onSnapshot(
+    query(collection(db, 'live_location_sessions'), where('toUid', '==', uid)),
+    (snap) => {
+      toDocs = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      emit();
+    }
+  );
+  state.sessionsUnsub = () => {
+    unsub1();
+    unsub2();
+  };
 }
 
 async function broadcastLiveLocation() {
-  if (state.activeShareToken) {
+  if (state.activeShareToken && state.user && !state.user.isAnonymous) {
     try {
       await setDoc(
         doc(db, 'live_share_links', state.activeShareToken),
         {
+          ownerUid: state.user.uid,
+          latitude: state.userPos.lat,
+          longitude: state.userPos.lng,
           lat: state.userPos.lat,
           lng: state.userPos.lng,
           name: state.username ? `@${state.username}` : (state.user?.displayName || 'Friend'),
           active: true,
-          updatedAt: serverTimestamp(),
+          updatedAtMs: Date.now(),
         },
         { merge: true }
       );
@@ -829,18 +857,19 @@ async function broadcastLiveLocation() {
   }
   if (!state.user || state.user.isAnonymous) return;
   for (const s of state.sessions) {
-    if (s.status !== 'active') continue;
-    const isReq = s.requesterUid === state.user.uid;
-    const shouldShare = isReq ? s.mutual : true;
+    if (s.status !== 'accepted') continue;
+    const isFrom = s.fromUid === state.user.uid;
+    const shouldShare = isFrom ? s.fromSharing : s.toSharing;
     if (!shouldShare) continue;
-    const field = isReq ? 'requesterLocation' : 'targetLocation';
+    const field = isFrom ? 'fromLocation' : 'toLocation';
     try {
       await updateDoc(doc(db, 'live_location_sessions', s.id), {
         [field]: {
           latitude: state.userPos.lat,
           longitude: state.userPos.lng,
-          updatedAt: Date.now(),
+          updatedAtMs: Date.now(),
         },
+        updatedAtMs: Date.now(),
       });
     } catch (_) {}
   }
@@ -851,11 +880,12 @@ function updatePeerMarkers() {
   const uid = state.user?.uid;
   if (uid) {
     for (const s of state.sessions) {
-      if (s.status !== 'active') continue;
-      const isReq = s.requesterUid === uid;
-      const loc = isReq ? s.targetLocation : (s.mutual ? s.requesterLocation : null);
-      if (!loc || loc.latitude == null || loc.longitude == null) continue;
-      const peerLabel = isReq ? (s.targetName || s.targetEmail || 'Friend') : (s.requesterName || s.requesterEmail || 'Friend');
+      if (s.status !== 'accepted') continue;
+      const isFrom = s.fromUid === uid;
+      const peerSharing = isFrom ? s.toSharing : s.fromSharing;
+      const loc = isFrom ? s.toLocation : s.fromLocation;
+      if (!peerSharing || !loc || loc.latitude == null || loc.longitude == null) continue;
+      const peerLabel = isFrom ? (s.toName || s.toEmail || 'Friend') : (s.fromName || s.fromEmail || 'Friend');
       activeIds.add(s.id);
       if (state.peerMarkers.has(s.id)) {
         state.peerMarkers.get(s.id).setLatLng([loc.latitude, loc.longitude]);
@@ -885,12 +915,14 @@ function watchSharedLinkIfPresent() {
   if (state.shareLinkUnsub) state.shareLinkUnsub();
   state.shareLinkUnsub = onSnapshot(doc(db, 'live_share_links', token), (snap) => {
     const d = snap.data();
-    if (!d || d.lat == null || d.lng == null) return;
+    const lat = d?.latitude ?? d?.lat;
+    const lng = d?.longitude ?? d?.lng;
+    if (!d || lat == null || lng == null) return;
     const label = d.name || 'Live Friend';
     if (state.peerMarkers.has('shared_link')) {
-      state.peerMarkers.get('shared_link').setLatLng([d.lat, d.lng]);
+      state.peerMarkers.get('shared_link').setLatLng([lat, lng]);
     } else {
-      const m = L.circleMarker([d.lat, d.lng], {
+      const m = L.circleMarker([lat, lng], {
         radius: 9,
         fillColor: '#30D158',
         color: '#FFFFFF',
@@ -898,7 +930,7 @@ function watchSharedLinkIfPresent() {
         fillOpacity: 1,
       }).bindTooltip(label, { permanent: true, direction: 'top' }).addTo(map);
       state.peerMarkers.set('shared_link', m);
-      map.setView([d.lat, d.lng], 16);
+      map.setView([lat, lng], 16);
     }
   });
 }
@@ -916,25 +948,29 @@ function renderLiveSessions() {
   }
   listEl.innerHTML = '';
   for (const s of state.sessions) {
-    const isReq = s.requesterUid === state.user.uid;
-    const peer = isReq ? (s.targetName || s.targetEmail || 'Friend') : (s.requesterName || s.requesterEmail || 'Friend');
+    const isFrom = s.fromUid === state.user.uid;
+    const peer = isFrom ? (s.toName || s.toEmail || 'Friend') : (s.fromName || s.fromEmail || 'Friend');
     const row = document.createElement('div');
     row.className = 'session-card';
     row.innerHTML = `
       <div>
         <div class="row-title">${escapeHtml(peer)}</div>
-        <div class="row-sub">${s.status === 'active' ? (s.mutual ? 'Mutual live' : 'Live') : (isReq ? 'Pending approval' : 'Incoming request')}</div>
+        <div class="row-sub">${s.status === 'accepted' ? (s.fromSharing && s.toSharing ? 'Mutual live' : 'Live') : (isFrom ? 'Pending approval' : 'Incoming request')}</div>
       </div>
       <div class="header-actions" data-slot="btns"></div>
     `;
     const slot = row.querySelector('[data-slot="btns"]');
-    if (s.status === 'pending' && !isReq) {
+    if (s.status === 'pending' && !isFrom) {
       const acc = document.createElement('button');
       acc.className = 'btn-chip';
       acc.style.color = '#30D158';
       acc.textContent = 'Accept';
       acc.onclick = async () => {
-        await updateDoc(doc(db, 'live_location_sessions', s.id), { status: 'active' });
+        await updateDoc(doc(db, 'live_location_sessions', s.id), {
+          status: 'accepted',
+          toSharing: true,
+          updatedAtMs: Date.now(),
+        });
         broadcastLiveLocation();
       };
       slot.appendChild(acc);
@@ -942,7 +978,7 @@ function renderLiveSessions() {
     const stop = document.createElement('button');
     stop.className = 'btn-chip';
     stop.style.color = '#FF453A';
-    stop.textContent = s.status === 'active' ? 'Stop' : 'Remove';
+    stop.textContent = s.status === 'accepted' ? 'Stop' : 'Remove';
     stop.onclick = async () => {
       await deleteDoc(doc(db, 'live_location_sessions', s.id));
     };
@@ -1001,6 +1037,7 @@ document.getElementById('send-loc-req-btn').onclick = async () => {
   const mutual = document.getElementById('friend-mutual-chk').checked;
   let targetUid = null;
   let targetName = raw;
+  let targetEmail = '';
   try {
     if (!raw.includes('@') || raw.startsWith('@')) {
       const clean = raw.toLowerCase().replace(/^@/, '');
@@ -1011,6 +1048,7 @@ document.getElementById('send-loc-req-btn').onclick = async () => {
       }
       targetUid = udoc.data().uid;
       targetName = `@${clean}`;
+      targetEmail = udoc.data().email || '';
     } else {
       const q = query(collection(db, 'user_profiles'), where('email', '==', raw.toLowerCase()));
       const snap = await getDocs(q);
@@ -1019,19 +1057,26 @@ document.getElementById('send-loc-req-btn').onclick = async () => {
         return;
       }
       targetUid = snap.docs[0].id;
-      targetName = snap.docs[0].data().displayName || raw;
+      const pdata = snap.docs[0].data();
+      targetName = pdata.username ? `@${pdata.username}` : (pdata.displayName || raw);
+      targetEmail = pdata.email || raw.toLowerCase();
+    }
+    if (targetUid === state.user.uid) {
+      showToast('You cannot send a location request to yourself.');
+      return;
     }
     const id = crypto.randomUUID();
     await setDoc(doc(db, 'live_location_sessions', id), {
-      requesterUid: state.user.uid,
-      requesterEmail: state.user.email || '',
-      requesterName: state.username ? `@${state.username}` : (state.user.displayName || 'Friend'),
-      targetUid,
-      targetName,
-      participants: [state.user.uid, targetUid],
-      mutual,
+      fromUid: state.user.uid,
+      fromEmail: state.user.email || '',
+      fromName: state.username ? `@${state.username}` : (state.user.displayName || 'Friend'),
+      toUid: targetUid,
+      toEmail: targetEmail,
+      toName: targetName,
+      fromSharing: mutual,
+      toSharing: false,
       status: 'pending',
-      createdAt: serverTimestamp(),
+      updatedAtMs: Date.now(),
     });
     document.getElementById('friend-target-input').value = '';
     showToast(`Sent live location request to ${targetName}`);
@@ -1041,6 +1086,10 @@ document.getElementById('send-loc-req-btn').onclick = async () => {
 };
 
 document.getElementById('create-share-link-btn').onclick = async () => {
+  if (!state.user || state.user.isAnonymous) {
+    showToast('Sign in with Google first to create a live share link.');
+    return;
+  }
   const token = state.activeShareToken || crypto.randomUUID().slice(0, 12);
   state.activeShareToken = token;
   await broadcastLiveLocation();
