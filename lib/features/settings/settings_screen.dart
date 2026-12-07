@@ -16,6 +16,7 @@ class SettingsScreen extends ConsumerStatefulWidget {
 class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   int _cachedTiles = 0;
   String? _username;
+  bool _authBusy = false;
 
   @override
   void initState() {
@@ -457,15 +458,26 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 children: [
                   Expanded(
                     child: FilledButton.icon(
-                      onPressed: () => _handleOAuth(isApple: false),
-                      icon: const Icon(Icons.g_mobiledata_rounded, size: 22),
+                      onPressed:
+                          _authBusy ? null : () => _handleOAuth(isApple: false),
+                      icon: _authBusy
+                          ? const SizedBox(
+                              width: 16,
+                              height: 16,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: Colors.white,
+                              ),
+                            )
+                          : const Icon(Icons.g_mobiledata_rounded, size: 22),
                       label: const Text('Google'),
                     ),
                   ),
                   const SizedBox(width: 10),
                   Expanded(
                     child: OutlinedButton.icon(
-                      onPressed: () => _handleOAuth(isApple: true),
+                      onPressed:
+                          _authBusy ? null : () => _handleOAuth(isApple: true),
                       icon: const Icon(Icons.apple, size: 18),
                       label: const Text('Apple'),
                     ),
@@ -480,25 +492,30 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   }
 
   Future<void> _handleOAuth({required bool isApple}) async {
-    final service = ref.read(cloudSyncServiceProvider);
-    final err = isApple
-        ? await service.signInWithApple()
-        : await service.signInWithGoogle();
-    if (err == null) {
-      if (service.currentAccount == null) return;
-      await ref.read(routeRepositoryProvider).syncWithCloud();
-      final uname =
-          await ref.read(liveLocationServiceProvider).getMyUsername();
-      if (uname == null && mounted) {
-        await Navigator.of(context).push(
-          MaterialPageRoute(builder: (_) => const UsernameSetupScreen()),
+    setState(() => _authBusy = true);
+    try {
+      final service = ref.read(cloudSyncServiceProvider);
+      final err = isApple
+          ? await service.signInWithApple()
+          : await service.signInWithGoogle();
+      if (err == null) {
+        if (service.currentAccount == null) return;
+        await ref.read(routeRepositoryProvider).syncWithCloud();
+        final uname =
+            await ref.read(liveLocationServiceProvider).getMyUsername();
+        if (uname == null && mounted) {
+          await Navigator.of(context).push(
+            MaterialPageRoute(builder: (_) => const UsernameSetupScreen()),
+          );
+        }
+        await _loadMeta();
+      } else if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(err)),
         );
       }
-      await _loadMeta();
-    } else if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(err)),
-      );
+    } finally {
+      if (mounted) setState(() => _authBusy = false);
     }
   }
 }

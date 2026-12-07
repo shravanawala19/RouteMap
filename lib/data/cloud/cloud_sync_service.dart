@@ -1,7 +1,8 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform, kIsWeb;
 import '../../domain/models/saved_route.dart';
 
 class CloudAccount {
@@ -150,7 +151,23 @@ class CloudSyncService {
     return msg;
   }
 
+  bool get _isMobileWeb =>
+      kIsWeb &&
+      (defaultTargetPlatform == TargetPlatform.iOS ||
+          defaultTargetPlatform == TargetPlatform.android);
+
   Future<String?> _signInWebWithPopupOrRedirect(AuthProvider provider) async {
+    if (_isMobileWeb) {
+      try {
+        await FirebaseAuth.instance.signInWithRedirect(provider);
+        _lastError = null;
+        return null;
+      } on FirebaseAuthException catch (e) {
+        return _friendlyAuthError(e);
+      } catch (e) {
+        return '$e';
+      }
+    }
     try {
       await FirebaseAuth.instance.signInWithPopup(provider);
       _lastError = null;
@@ -180,7 +197,7 @@ class CloudSyncService {
   }
 
   Future<String?> signInWithGoogle() async {
-    if (!await tryInitialize()) {
+    if (!_initialized && !await tryInitialize()) {
       return _lastError ??
           'Firebase OAuth is not configured on this build yet. Add Firebase config to enable Google Sign-In.';
     }
@@ -201,7 +218,7 @@ class CloudSyncService {
   }
 
   Future<String?> signInWithApple() async {
-    if (!await tryInitialize()) {
+    if (!_initialized && !await tryInitialize()) {
       return _lastError ??
           'Firebase OAuth is not configured on this build yet. Add Firebase config to enable Sign in with Apple.';
     }
