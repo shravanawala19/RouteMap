@@ -1,8 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
-import 'package:flutter/foundation.dart'
-    show TargetPlatform, defaultTargetPlatform, kIsWeb;
+import 'package:flutter/foundation.dart' show kIsWeb;
 import '../../domain/models/saved_route.dart';
 
 class CloudAccount {
@@ -151,24 +150,10 @@ class CloudSyncService {
     return msg;
   }
 
-  bool get _isMobileWeb =>
-      kIsWeb &&
-      (defaultTargetPlatform == TargetPlatform.iOS ||
-          defaultTargetPlatform == TargetPlatform.android);
-
   Future<String?> _signInWebWithPopupOrRedirect(AuthProvider provider) async {
-    if (_isMobileWeb) {
-      try {
-        await FirebaseAuth.instance.signInWithRedirect(provider);
-        _lastError = null;
-        return null;
-      } on FirebaseAuthException catch (e) {
-        return _friendlyAuthError(e);
-      } catch (e) {
-        return '$e';
-      }
-    }
     try {
+      // Call signInWithPopup synchronously from the user tap (no prior await)
+      // so mobile Safari/Chrome allow the OAuth window and avoid ITP redirect issues.
       await FirebaseAuth.instance.signInWithPopup(provider);
       _lastError = null;
       return null;
@@ -181,13 +166,15 @@ class CloudSyncService {
               msgLower.contains('popup'));
       if (isPopupBlockedOrBroken) {
         try {
-          await FirebaseAuth.instance.signInWithRedirect(provider);
+          await FirebaseAuth.instance
+              .signInWithRedirect(provider)
+              .timeout(const Duration(seconds: 6));
           _lastError = null;
           return null;
         } on FirebaseAuthException catch (redirectErr) {
           return _friendlyAuthError(redirectErr);
-        } catch (redirectErr) {
-          return '$redirectErr';
+        } catch (_) {
+          return 'Popups are blocked on this browser. Allow popups for routemap-eight.vercel.app or open in Chrome/Safari.';
         }
       }
       return _friendlyAuthError(e);

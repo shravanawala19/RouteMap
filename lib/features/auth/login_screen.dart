@@ -29,7 +29,15 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
         : await service.signInWithGoogle();
     if (err == null) {
       if (service.currentAccount == null) {
-        // Web redirect in progress; keep busy indicator until navigation completes.
+        // Web redirect in progress; if browser stays on page after 4s, recover UI.
+        await Future<void>.delayed(const Duration(seconds: 4));
+        if (mounted && service.currentAccount == null) {
+          setState(() {
+            _busy = false;
+            _error =
+                'Could not open sign-in window. Allow popups for this site or open in Chrome/Safari.';
+          });
+        }
         return;
       }
       await ref.read(routeRepositoryProvider).syncWithCloud();
