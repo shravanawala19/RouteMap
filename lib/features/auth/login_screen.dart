@@ -28,6 +28,10 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
         ? await service.signInWithApple()
         : await service.signInWithGoogle();
     if (err == null) {
+      if (service.currentAccount == null) {
+        // Web redirect in progress; keep busy indicator until navigation completes.
+        return;
+      }
       await ref.read(routeRepositoryProvider).syncWithCloud();
       final existingUname =
           await ref.read(liveLocationServiceProvider).getMyUsername();

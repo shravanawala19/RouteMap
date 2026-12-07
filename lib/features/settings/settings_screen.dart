@@ -270,7 +270,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   }
 
   Widget _buildProfileHero(BuildContext context, dynamic cloud) {
-    final account = ref.read(cloudSyncServiceProvider).currentAccount;
+    final account = ref.watch(authStateProvider).valueOrNull ??
+        ref.read(cloudSyncServiceProvider).currentAccount;
     final signedIn = account != null && !account.isAnonymous;
 
     if (signedIn) {
@@ -484,6 +485,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         ? await service.signInWithApple()
         : await service.signInWithGoogle();
     if (err == null) {
+      if (service.currentAccount == null) return;
       await ref.read(routeRepositoryProvider).syncWithCloud();
       final uname =
           await ref.read(liveLocationServiceProvider).getMyUsername();

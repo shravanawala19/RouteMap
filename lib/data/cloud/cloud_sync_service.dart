@@ -40,8 +40,9 @@ class CloudSyncService {
   /// Storage key used to isolate saved routes per account (falls back to 'guest').
   String get activeOwnerId => _currentUser?.uid ?? 'guest';
 
-  CloudAccount? get currentAccount {
-    final u = _currentUser;
+  CloudAccount? get currentAccount => _toAccount(_currentUser);
+
+  CloudAccount? _toAccount(User? u) {
     if (u == null) return null;
     final providerId =
         u.providerData.isNotEmpty ? u.providerData.first.providerId : null;
@@ -57,6 +58,17 @@ class CloudSyncService {
       providerLabel: label,
       isAnonymous: u.isAnonymous,
     );
+  }
+
+  Stream<CloudAccount?> authStateChanges() async* {
+    if (!_initialized) {
+      await tryInitialize();
+    }
+    if (!_initialized) {
+      yield null;
+      return;
+    }
+    yield* FirebaseAuth.instance.authStateChanges().map(_toAccount);
   }
 
   /// Attempts to initialize Firebase from native config files or `--dart-define`
@@ -95,6 +107,67 @@ class CloudSyncService {
     }
   }
 
+  /// Completes any pending web OAuth redirect (`signInWithRedirect`) on page load.
+  Future<String?> consumeWebRedirectResult() async {
+    if (!kIsWeb) return null;
+    if (!await tryInitialize()) return null;
+    try {
+      await FirebaseAuth.instance.getRedirectResult();
+      _lastError = null;
+      return null;
+    } on FirebaseAuthException catch (e) {
+      return _friendlyAuthError(e);
+    } catch (e) {
+      return '$e';
+    }
+  }
+
+  String _friendlyAuthError(FirebaseAuthException e) {
+    final msg = e.message ?? e.code;
+    final lower = msg.toLowerCase();
+    if (e.code == 'disallowed_useragent' ||
+        lower.contains('disallowed_useragent')) {
+      return 'Google sign-in is blocked in in-app browsers. Open this link in Chrome or Safari.';
+    }
+    if (e.code == 'web-storage-unsupported' ||
+        lower.contains('missing initial state')) {
+      return 'Browser storage/cookies are blocked. Enable cookies or open in Chrome/Safari to sign in.';
+    }
+    if (e.code == 'unauthorized-domain') {
+      return 'This domain is not authorized in Firebase Authentication.';
+    }
+    return msg;
+  }
+
+  Future<String?> _signInWebWithPopupOrRedirect(AuthProvider provider) async {
+    try {
+      await FirebaseAuth.instance.signInWithPopup(provider);
+      _lastError = null;
+      return null;
+    } on FirebaseAuthException catch (e) {
+      final msgLower = (e.message ?? '').toLowerCase();
+      final isPopupBlockedOrBroken = e.code == 'popup-blocked' ||
+          e.code == 'operation-not-supported-in-this-environment' ||
+          (e.code != 'popup-closed-by-user' &&
+              e.code != 'cancelled-popup-request' &&
+              msgLower.contains('popup'));
+      if (isPopupBlockedOrBroken) {
+        try {
+          await FirebaseAuth.instance.signInWithRedirect(provider);
+          _lastError = null;
+          return null;
+        } on FirebaseAuthException catch (redirectErr) {
+          return _friendlyAuthError(redirectErr);
+        } catch (redirectErr) {
+          return '$redirectErr';
+        }
+      }
+      return _friendlyAuthError(e);
+    } catch (e) {
+      return '$e';
+    }
+  }
+
   Future<String?> signInWithGoogle() async {
     if (!await tryInitialize()) {
       return 'Firebase OAuth is not configured on this build yet. Add Firebase config to enable Google Sign-In.';
@@ -102,14 +175,14 @@ class CloudSyncService {
     try {
       final provider = GoogleAuthProvider()..addScope('email');
       if (kIsWeb) {
-        await FirebaseAuth.instance.signInWithPopup(provider);
+        return await _signInWebWithPopupOrRedirect(provider);
       } else {
         await FirebaseAuth.instance.signInWithProvider(provider);
       }
       _lastError = null;
       return null;
     } on FirebaseAuthException catch (e) {
-      return e.message ?? e.code;
+      return _friendlyAuthError(e);
     } catch (e) {
       return '$e';
     }
@@ -124,14 +197,14 @@ class CloudSyncService {
         ..addScope('email')
         ..addScope('name');
       if (kIsWeb) {
-        await FirebaseAuth.instance.signInWithPopup(provider);
+        return await _signInWebWithPopupOrRedirect(provider);
       } else {
         await FirebaseAuth.instance.signInWithProvider(provider);
       }
       _lastError = null;
       return null;
     } on FirebaseAuthException catch (e) {
-      return e.message ?? e.code;
+      return _friendlyAuthError(e);
     } catch (e) {
       return '$e';
     }
