@@ -944,13 +944,24 @@ function renderLiveSessions() {
   }
 }
 
+const friendsModalEl = document.getElementById('friends-modal');
+function closeFriendsModal() {
+  if (friendsModalEl.classList.contains('hidden')) return;
+  friendsModalEl.classList.add('closing');
+  setTimeout(() => {
+    friendsModalEl.classList.add('hidden');
+    friendsModalEl.classList.remove('closing');
+  }, 210);
+}
+
 document.getElementById('friends-btn').onclick = () => {
-  document.getElementById('friends-modal').classList.remove('hidden');
+  friendsModalEl.classList.remove('hidden', 'closing');
   renderLiveSessions();
 };
-document.getElementById('friends-close-btn').onclick = () => {
-  document.getElementById('friends-modal').classList.add('hidden');
-};
+document.getElementById('friends-close-btn').onclick = closeFriendsModal;
+friendsModalEl.addEventListener('click', (e) => {
+  if (e.target === friendsModalEl) closeFriendsModal();
+});
 document.getElementById('send-loc-req-btn').onclick = async () => {
   if (!state.user || state.user.isAnonymous) {
     showToast('Sign in with Google first to request a friend\'s live location.');

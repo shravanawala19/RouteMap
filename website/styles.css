@@ -819,6 +819,11 @@ button, label.btn-chip {
   align-items: flex-end;
   justify-content: center;
   padding: 12px;
+  transition: opacity 0.22s ease;
+}
+
+.modal-backdrop.closing {
+  opacity: 0;
 }
 
 .modal-sheet {
@@ -828,6 +833,11 @@ button, label.btn-chip {
   overflow-y: auto;
   border-radius: 26px;
   padding: 14px 18px calc(18px + env(safe-area-inset-bottom));
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.modal-backdrop.closing .modal-sheet {
+  transform: translateY(100%);
 }
 
 .modal-grabber {
