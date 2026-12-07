@@ -1,9 +1,7 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../../core/providers/app_providers.dart';
 import '../../core/theme/rm_tokens.dart';
-import '../auth/username_setup_screen.dart';
 import '../library/routes_library_screen.dart';
 import '../onboarding/onboarding_screen.dart';
 import '../record/record_screen.dart';
@@ -25,41 +23,6 @@ class _HomeShellState extends ConsumerState<HomeShell> {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) async {
-      final cloud = ref.read(cloudSyncServiceProvider);
-      final hadPendingOAuth = cloud.hasPendingWebOAuthHash;
-      await cloud.tryInitialize();
-      final redirectErr = await cloud.consumeWebRedirectResult();
-      if (redirectErr != null && mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(redirectErr)),
-        );
-      }
-
-      final account = cloud.currentAccount;
-      if (account != null && !account.isAnonymous) {
-        if (hadPendingOAuth && mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(
-                'Signed in as ${account.email ?? account.displayName ?? 'RouteMap user'}',
-              ),
-            ),
-          );
-        }
-        await ref.read(routeRepositoryProvider).syncWithCloud();
-        final uname =
-            await ref.read(liveLocationServiceProvider).getMyUsername();
-        if (uname == null && mounted) {
-          await Navigator.of(context).push(
-            MaterialPageRoute(
-              fullscreenDialog: true,
-              builder: (_) => const UsernameSetupScreen(),
-            ),
-          );
-          return;
-        }
-      }
-
       final show = await OnboardingScreen.shouldShow();
       if (show && mounted) {
         await Navigator.of(context).push(

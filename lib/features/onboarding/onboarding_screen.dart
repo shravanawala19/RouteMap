@@ -4,7 +4,6 @@ import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../core/theme/rm_tokens.dart';
-import '../auth/login_screen.dart';
 
 /// Apple-style first-run onboarding sheet introducing RouteMap's offline GPS
 /// shortcut recording, turn-by-turn breadcrumb navigation, and local/cloud storage.
@@ -118,12 +117,7 @@ class OnboardingScreen extends StatelessWidget {
                         }
                         await markDone();
                         if (context.mounted) {
-                          await Navigator.of(context).pushReplacement(
-                            MaterialPageRoute(
-                              fullscreenDialog: true,
-                              builder: (_) => const LoginScreen(),
-                            ),
-                          );
+                          Navigator.of(context).pop();
                         }
                       },
                       child: const Text('Continue'),
@@ -134,12 +128,7 @@ class OnboardingScreen extends StatelessWidget {
                     onPressed: () async {
                       await markDone();
                       if (context.mounted) {
-                        await Navigator.of(context).pushReplacement(
-                          MaterialPageRoute(
-                            fullscreenDialog: true,
-                            builder: (_) => const LoginScreen(),
-                          ),
-                        );
+                        Navigator.of(context).pop();
                       }
                     },
                     child: const Text(

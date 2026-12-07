@@ -3,8 +3,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/providers/app_providers.dart';
 import '../../core/theme/rm_tokens.dart';
-import '../auth/email_auth_sheet.dart';
-import '../auth/username_setup_screen.dart';
 import '../onboarding/onboarding_screen.dart';
 
 class SettingsScreen extends ConsumerStatefulWidget {
@@ -16,8 +14,6 @@ class SettingsScreen extends ConsumerStatefulWidget {
 
 class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   int _cachedTiles = 0;
-  String? _username;
-  bool _authBusy = false;
 
   @override
   void initState() {
@@ -27,20 +23,14 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
 
   Future<void> _loadMeta() async {
     final count = await ref.read(localDatabaseProvider).getCachedTileCount();
-    final uname =
-        await ref.read(liveLocationServiceProvider).getMyUsername();
     if (mounted) {
-      setState(() {
-        _cachedTiles = count;
-        _username = uname;
-      });
+      setState(() => _cachedTiles = count);
     }
   }
 
   @override
   Widget build(BuildContext context) {
     final settings = ref.watch(appSettingsProvider);
-    final cloud = ref.watch(cloudSyncServiceProvider);
 
     return SafeArea(
       bottom: false,
@@ -60,9 +50,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   letterSpacing: -0.6,
                 ),
               ),
-              const SizedBox(height: 16),
-              _buildProfileHero(context, cloud),
-              const SizedBox(height: 24),
+              const SizedBox(height: 20),
               const _SectionTitle('Navigation and offline maps'),
             _SettingsGroup(
               children: [
@@ -270,264 +258,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     ),
     );
   }
-
-  Widget _buildProfileHero(BuildContext context, dynamic cloud) {
-    final account = ref.watch(authStateProvider).valueOrNull ??
-        ref.read(cloudSyncServiceProvider).currentAccount;
-    final signedIn = account != null && !account.isAnonymous;
-
-    if (signedIn) {
-      final display = account.displayName?.isNotEmpty == true
-          ? account.displayName!
-          : (account.email ?? 'RouteMap User');
-      final initials = display
-          .trim()
-          .split(RegExp(r'\s+'))
-          .where((s) => s.isNotEmpty)
-          .take(2)
-          .map((s) => s[0].toUpperCase())
-          .join();
-
-      return _SettingsGroup(
-        children: [
-          Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              children: [
-                Row(
-                  children: [
-                    Container(
-                      width: 56,
-                      height: 56,
-                      decoration: const BoxDecoration(
-                        gradient: LinearGradient(
-                          colors: [RmTokens.iosBlue, Color(0xFF5E5CE6)],
-                          begin: Alignment.topLeft,
-                          end: Alignment.bottomRight,
-                        ),
-                        shape: BoxShape.circle,
-                      ),
-                      alignment: Alignment.center,
-                      child: Text(
-                        initials.isEmpty ? 'RM' : initials,
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 20,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 14),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            display,
-                            style: const TextStyle(
-                              color: RmTokens.textPrimary,
-                              fontSize: 18,
-                              fontWeight: FontWeight.w600,
-                              letterSpacing: -0.3,
-                            ),
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            _username != null
-                                ? '@$_username • ${account.email ?? ''}'
-                                : '${account.providerLabel} • ${account.email ?? account.uid}',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              color: RmTokens.textSecondary,
-                              fontSize: 13,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 14),
-                Row(
-                  children: [
-                    Expanded(
-                      child: _ActionPill(
-                        icon: CupertinoIcons.at,
-                        label: _username != null ? '@$_username' : 'Set username',
-                        onTap: () async {
-                          final changed = await Navigator.of(context).push<bool>(
-                            MaterialPageRoute(
-                              builder: (_) =>
-                                  UsernameSetupScreen(initialUsername: _username),
-                            ),
-                          );
-                          if (changed == true) _loadMeta();
-                        },
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: _ActionPill(
-                        icon: CupertinoIcons.arrow_2_circlepath,
-                        label: 'Sync now',
-                        onTap: () async {
-                          final summary = await ref
-                              .read(routeRepositoryProvider)
-                              .syncWithCloud();
-                          if (context.mounted) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(
-                                content: Text(summary.message ?? 'Synced'),
-                              ),
-                            );
-                          }
-                        },
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    _ActionPill(
-                      icon: CupertinoIcons.square_arrow_right,
-                      label: 'Sign out',
-                      color: RmTokens.danger,
-                      onTap: () async {
-                        await ref.read(cloudSyncServiceProvider).signOut();
-                        await ref.read(routeRepositoryProvider).loadRoutes();
-                        if (mounted) {
-                          setState(() => _username = null);
-                        }
-                      },
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        ],
-      );
-    }
-
-    return _SettingsGroup(
-      children: [
-        Padding(
-          padding: const EdgeInsets.all(18),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Container(
-                    width: 44,
-                    height: 44,
-                    decoration: BoxDecoration(
-                      color: RmTokens.iosBlue.withValues(alpha: 0.16),
-                      shape: BoxShape.circle,
-                    ),
-                    child: const Icon(
-                      CupertinoIcons.person_crop_circle_fill,
-                      color: RmTokens.iosBlue,
-                      size: 24,
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  const Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Sign in to RouteMap',
-                          style: TextStyle(
-                            color: RmTokens.textPrimary,
-                            fontSize: 17,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                        Text(
-                          'Sync shortcuts & share live location with friends',
-                          style: TextStyle(
-                            color: RmTokens.textSecondary,
-                            fontSize: 13,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 14),
-              Row(
-                children: [
-                  Expanded(
-                    child: FilledButton.icon(
-                      onPressed: _authBusy ? null : _handleGoogleSignIn,
-                      icon: _authBusy
-                          ? const SizedBox(
-                              width: 16,
-                              height: 16,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2,
-                                color: Colors.white,
-                              ),
-                            )
-                          : const Icon(Icons.g_mobiledata_rounded, size: 22),
-                      label: const Text('Google'),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      onPressed: _authBusy ? null : _handleEmailSignIn,
-                      icon: const Icon(CupertinoIcons.mail, size: 18),
-                      label: const Text('Email'),
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
-      ],
-    );
-  }
-
-  Future<void> _handleEmailSignIn() async {
-    final signedIn = await EmailAuthSheet.show(context);
-    if (!signedIn || !mounted) return;
-    await ref.read(routeRepositoryProvider).syncWithCloud();
-    final uname = await ref.read(liveLocationServiceProvider).getMyUsername();
-    if (uname == null && mounted) {
-      await Navigator.of(context).push(
-        MaterialPageRoute(builder: (_) => const UsernameSetupScreen()),
-      );
-    }
-    await _loadMeta();
-  }
-
-  Future<void> _handleGoogleSignIn() async {
-    setState(() => _authBusy = true);
-    try {
-      final service = ref.read(cloudSyncServiceProvider);
-      final err = await service.signInWithGoogle();
-      if (err == null) {
-        if (service.currentAccount == null) return;
-        await ref.read(routeRepositoryProvider).syncWithCloud();
-        final uname =
-            await ref.read(liveLocationServiceProvider).getMyUsername();
-        if (uname == null && mounted) {
-          await Navigator.of(context).push(
-            MaterialPageRoute(builder: (_) => const UsernameSetupScreen()),
-          );
-        }
-        await _loadMeta();
-      } else if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(err)),
-        );
-      }
-    } finally {
-      if (mounted) setState(() => _authBusy = false);
-    }
-  }
 }
 
 class _SectionTitle extends StatelessWidget {
@@ -658,55 +388,6 @@ class _SettingsSwitchRow extends StatelessWidget {
             onChanged: onChanged,
           ),
         ],
-      ),
-    );
-  }
-}
-
-class _ActionPill extends StatelessWidget {
-  const _ActionPill({
-    required this.icon,
-    required this.label,
-    required this.onTap,
-    this.color = RmTokens.textPrimary,
-  });
-
-  final IconData icon;
-  final String label;
-  final VoidCallback onTap;
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) {
-    return Material(
-      color: RmTokens.surfaceRaised,
-      borderRadius: BorderRadius.circular(12),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(12),
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(icon, size: 15, color: color),
-              const SizedBox(width: 6),
-              Flexible(
-                child: Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: color,
-                    fontSize: 13,
-                    fontWeight: FontWeight.w500,
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
       ),
     );
   }
