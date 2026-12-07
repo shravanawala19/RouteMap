@@ -274,40 +274,52 @@ button, label.btn-chip {
 
 .btn-primary, .btn-accent, .btn-secondary, .btn-danger-ghost, .btn-text, .btn-chip {
   border: none;
-  border-radius: 14px;
+  border-radius: 10px;
   padding: 12px 16px;
   font-size: 15px;
-  font-weight: 600;
+  font-weight: 500;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 8px;
-  transition: opacity 0.15s ease;
+  transition: background-color 160ms ease-out, opacity 160ms ease-out, transform 120ms ease-out;
+}
+
+button:focus-visible, input:focus-visible, label.btn-chip:focus-visible {
+  outline: 2px solid rgba(244, 244, 242, 0.45);
+  outline-offset: 2px;
+}
+
+.btn-primary:active, .btn-accent:active, .btn-secondary:active {
+  transform: scale(0.985);
 }
 
 .btn-primary:disabled, .btn-accent:disabled {
-  opacity: 0.6;
+  opacity: 0.55;
   cursor: default;
 }
 
 .btn-primary {
-  background: var(--blue);
-  color: #fff;
+  background: var(--text);
+  color: var(--bg);
+  font-weight: 600;
 }
 
 .btn-accent {
   background: var(--orange);
-  color: #fff;
+  color: #141517;
+  font-weight: 600;
 }
 
 .btn-secondary {
   background: var(--surface-raised);
   color: var(--text);
+  border: 1px solid var(--border);
 }
 
 .btn-danger-ghost {
-  background: rgba(255, 69, 58, 0.14);
+  background: rgba(255, 69, 58, 0.12);
   color: var(--danger);
 }
 
@@ -320,9 +332,10 @@ button, label.btn-chip {
 .btn-chip {
   background: var(--surface-raised);
   color: var(--text);
+  border: 1px solid var(--border);
   padding: 8px 12px;
   font-size: 13px;
-  border-radius: 12px;
+  border-radius: 10px;
 }
 
 .full {
@@ -346,7 +359,7 @@ button, label.btn-chip {
 
 .page-title {
   font-size: 28px;
-  font-weight: 700;
+  font-weight: 600;
   letter-spacing: -0.6px;
 }
 
@@ -417,8 +430,8 @@ button, label.btn-chip {
 .route-card {
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 18px;
-  padding: 14px;
+  border-radius: 16px;
+  padding: 16px;
 }
 
 .route-card-top {
@@ -458,15 +471,15 @@ button, label.btn-chip {
   font-size: 13px;
   font-weight: 500;
   color: var(--text-2);
-  margin: 22px 0 8px 4px;
+  margin: 24px 0 8px 4px;
 }
 
 .settings-card {
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 18px;
+  border-radius: 16px;
   overflow: hidden;
-  margin-top: 14px;
+  margin-top: 12px;
 }
 
 .settings-row {
@@ -581,12 +594,12 @@ button, label.btn-chip {
 .tab-bar {
   position: fixed;
   left: 50%;
-  bottom: calc(14px + env(safe-area-inset-bottom));
+  bottom: calc(16px + env(safe-area-inset-bottom));
   transform: translateX(-50%);
-  width: min(340px, calc(100% - 40px));
+  width: min(340px, calc(100% - 32px));
   z-index: 600;
-  border-radius: 32px;
-  padding: 5px;
+  border-radius: 28px;
+  padding: 4px;
   display: grid;
   grid-template-columns: repeat(3, 1fr);
   gap: 4px;
@@ -596,24 +609,25 @@ button, label.btn-chip {
   background: transparent;
   border: none;
   color: var(--text-2);
-  border-radius: 26px;
+  border-radius: 24px;
   padding: 8px 4px;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 3px;
-  font-size: 11px;
+  gap: 4px;
+  font-size: 12px;
   font-weight: 500;
   cursor: pointer;
+  transition: background-color 160ms ease-out, color 160ms ease-out;
 }
 
 .tab-item.active {
-  background: rgba(255, 255, 255, 0.14);
-  color: #fff;
+  background: rgba(244, 244, 242, 0.12);
+  color: var(--text);
 }
 
 .tab-item.active svg {
-  stroke: var(--blue);
+  stroke: var(--text);
 }
 
 /* Onboarding & Login Overlay */
@@ -650,7 +664,7 @@ button, label.btn-chip {
 
 .hero-title {
   font-size: 28px;
-  font-weight: 700;
+  font-weight: 600;
   letter-spacing: -0.6px;
 }
 
@@ -677,18 +691,22 @@ button, label.btn-chip {
 }
 
 .feature-badge {
-  width: 42px;
-  height: 42px;
-  border-radius: 12px;
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  background: var(--surface-raised);
+  border: 1px solid var(--border);
+  color: var(--text-2);
   display: flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
 }
 
-.feature-badge.orange { background: rgba(255, 94, 43, 0.16); color: var(--orange); }
-.feature-badge.blue { background: rgba(10, 132, 255, 0.16); color: var(--blue); }
-.feature-badge.green { background: rgba(48, 209, 88, 0.16); color: var(--green); }
+.feature-badge.orange, .feature-badge.blue, .feature-badge.green {
+  background: var(--surface-raised);
+  color: var(--text-2);
+}
 
 .feature-title {
   font-size: 15px;
@@ -711,8 +729,8 @@ button, label.btn-chip {
 }
 
 .google-g {
-  font-weight: 800;
-  font-size: 18px;
+  font-weight: 600;
+  font-size: 16px;
 }
 
 .error-banner {
@@ -744,13 +762,14 @@ button, label.btn-chip {
   width: 44px;
   height: 44px;
   border-radius: 50%;
-  background: var(--blue);
-  color: #fff;
+  background: var(--surface-raised);
+  border: 1px solid var(--border);
+  color: var(--text);
   display: flex;
   align-items: center;
   justify-content: center;
-  font-weight: 700;
-  font-size: 18px;
+  font-weight: 600;
+  font-size: 16px;
   flex-shrink: 0;
 }
 
@@ -769,7 +788,7 @@ button, label.btn-chip {
 
 .nav-cue-title {
   font-size: 18px;
-  font-weight: 700;
+  font-weight: 600;
   color: var(--orange);
 }
 
@@ -784,19 +803,20 @@ button, label.btn-chip {
   width: 32px;
   height: 32px;
   border-radius: 8px;
+  background: var(--surface-raised);
+  border: 1px solid var(--border);
   display: flex;
   align-items: center;
   justify-content: center;
-  color: #fff;
+  color: var(--text-2);
   flex-shrink: 0;
 }
 
-.squircle.blue { background: var(--blue); }
-.squircle.green { background: var(--green); }
-.squircle.orange { background: var(--orange); }
-.squircle.indigo { background: #5e5ce6; }
-.squircle.cyan { background: #32ade6; }
-.squircle.amber { background: #ff9f0a; }
+.squircle.blue, .squircle.green, .squircle.orange,
+.squircle.indigo, .squircle.cyan, .squircle.amber {
+  background: var(--surface-raised);
+  color: var(--text-2);
+}
 
 .modal-backdrop {
   position: fixed;
