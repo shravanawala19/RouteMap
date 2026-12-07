@@ -1078,21 +1078,23 @@ function renderAccountCard() {
   if (u && !u.isAnonymous) {
     const name = u.displayName || u.email || 'Google User';
     el.innerHTML = `
-      <div class="settings-row">
-        <div style="display:flex;align-items:center;gap:12px;min-width:0;flex:1;">
+      <div class="settings-row col" style="gap: 12px;">
+        <div style="display:flex;align-items:center;gap:12px;width:100%;">
           <div class="avatar-circle">${escapeHtml(name[0].toUpperCase())}</div>
           <div style="min-width:0;flex:1;">
-            <div class="row-title">${escapeHtml(name)}</div>
-            <div class="row-sub" style="overflow:hidden;text-overflow:ellipsis;">${state.username ? `@${escapeHtml(state.username)} • ` : ''}${escapeHtml(u.email || '')}</div>
+            <div class="row-title" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(name)}</div>
+            <div class="row-sub" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(u.email || '')}</div>
           </div>
+          <button id="settings-signout-btn" class="btn-text" style="color:#FF453A;padding:6px 8px;min-height:36px;font-size:14px;flex-shrink:0;">Sign out</button>
         </div>
-        <div style="display:flex;align-items:center;gap:8px;">
-          <button id="settings-uname-btn" class="btn-chip">${state.username ? `@${escapeHtml(state.username)}` : '@username'}</button>
-          <button id="settings-signout-btn" class="btn-text" style="color:#FF453A;padding:8px 10px;min-height:34px;font-size:14px;">Sign out</button>
+        <div style="display:flex;gap:8px;width:100%;">
+          <button id="settings-uname-btn" class="btn-chip flex-1">${state.username ? `@${escapeHtml(state.username)}` : 'Set @username'}</button>
+          <button id="settings-sync-btn" class="btn-chip flex-1">Sync now</button>
         </div>
       </div>
     `;
     document.getElementById('settings-uname-btn').onclick = promptSetUsername;
+    document.getElementById('settings-sync-btn').onclick = syncWithCloud;
     document.getElementById('settings-signout-btn').onclick = async () => {
       await signOut(auth);
       state.username = null;

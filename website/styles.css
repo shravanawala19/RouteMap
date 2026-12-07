@@ -919,8 +919,16 @@ button, label.btn-chip {
   .bottom-sheet {
     left: 12px;
     right: 12px;
-    bottom: calc(92px + env(safe-area-inset-bottom));
+    bottom: calc(96px + env(safe-area-inset-bottom));
     padding: 10px 14px 14px;
+  }
+
+  .bottom-sheet .btn-primary,
+  .bottom-sheet .btn-secondary,
+  .bottom-sheet .btn-accent {
+    min-height: 44px;
+    padding: 10px 14px;
+    font-size: 14px;
   }
 
   .page-container {
