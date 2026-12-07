@@ -968,6 +968,29 @@ document.getElementById('friends-btn').onclick = () => {
 friendsModalEl.addEventListener('click', (e) => {
   if (e.target === friendsModalEl) closeFriendsModal();
 });
+
+// Mobile swipe-down gesture on the Live location sharing sheet
+const friendsSheetEl = friendsModalEl.querySelector('.modal-sheet');
+let sheetTouchStartY = null;
+friendsSheetEl.addEventListener('touchstart', (e) => {
+  if (friendsSheetEl.scrollTop <= 0) {
+    sheetTouchStartY = e.touches[0].clientY;
+  }
+}, { passive: true });
+friendsSheetEl.addEventListener('touchmove', (e) => {
+  if (sheetTouchStartY === null) return;
+  const dy = e.touches[0].clientY - sheetTouchStartY;
+  if (dy > 0) {
+    friendsSheetEl.style.transform = `translateY(${Math.min(dy, 220)}px)`;
+  }
+}, { passive: true });
+friendsSheetEl.addEventListener('touchend', (e) => {
+  if (sheetTouchStartY === null) return;
+  const dy = e.changedTouches[0].clientY - sheetTouchStartY;
+  sheetTouchStartY = null;
+  friendsSheetEl.style.transform = '';
+  if (dy > 75) closeFriendsModal();
+});
 document.getElementById('send-loc-req-btn').onclick = async () => {
   if (!state.user || state.user.isAnonymous) {
     showToast('Sign in with Google first to request a friend\'s live location.');

@@ -23,10 +23,17 @@
 html, body, #app {
   width: 100%;
   height: 100%;
+  height: 100dvh;
   background: var(--bg);
   color: var(--text);
   font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", system-ui, sans-serif;
   overflow: hidden;
+  overscroll-behavior: none;
+  -webkit-text-size-adjust: 100%;
+}
+
+button, label, input {
+  touch-action: manipulation;
 }
 
 .hidden {
@@ -877,6 +884,56 @@ button, label.btn-chip {
 
 @keyframes spin {
   to { transform: rotate(360deg); }
+}
+
+/* Mobile phone optimizations (360px - 480px) */
+@media (max-width: 520px) {
+  /* Prevent iOS Safari auto-zoom on input focus */
+  input[type="text"],
+  input[type="search"],
+  input[type="email"] {
+    font-size: 16px !important;
+  }
+
+  .map-top-bar {
+    left: 10px;
+    right: 10px;
+    gap: 6px;
+  }
+
+  .map-top-left {
+    gap: 6px;
+  }
+
+  .status-pill {
+    padding: 8px 10px;
+    font-size: 11.5px;
+  }
+
+  .search-pill {
+    flex: 1 1 auto;
+    min-width: 0;
+    padding: 7px 10px;
+  }
+
+  .bottom-sheet {
+    left: 12px;
+    right: 12px;
+    bottom: calc(92px + env(safe-area-inset-bottom));
+    padding: 10px 14px 14px;
+  }
+
+  .page-container {
+    padding: calc(16px + env(safe-area-inset-top)) 16px calc(108px + env(safe-area-inset-bottom));
+  }
+
+  .route-actions {
+    flex-wrap: wrap;
+  }
+
+  .route-actions .btn-primary {
+    min-width: 110px;
+  }
 }
 
 .nav-cue-title {
