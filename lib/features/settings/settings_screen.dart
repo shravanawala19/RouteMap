@@ -14,6 +14,7 @@ class SettingsScreen extends ConsumerStatefulWidget {
 
 class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   int _cachedTiles = 0;
+  bool _authBusy = false;
 
   @override
   void initState() {
@@ -31,6 +32,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   @override
   Widget build(BuildContext context) {
     final settings = ref.watch(appSettingsProvider);
+    final account = ref.watch(authStateProvider).valueOrNull ??
+        ref.read(cloudSyncServiceProvider).currentAccount;
 
     return SafeArea(
       bottom: false,
@@ -50,7 +53,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   letterSpacing: -0.6,
                 ),
               ),
-              const SizedBox(height: 20),
+              const SizedBox(height: 16),
+              _buildGoogleAccountCard(context, account),
+              const SizedBox(height: 24),
               const _SectionTitle('Navigation and offline maps'),
             _SettingsGroup(
               children: [
@@ -257,6 +262,147 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       ),
     ),
     );
+  }
+
+  Widget _buildGoogleAccountCard(BuildContext context, dynamic account) {
+    final signedIn = account != null && !account.isAnonymous;
+    if (signedIn) {
+      final display = (account.displayName?.isNotEmpty == true)
+          ? account.displayName!
+          : (account.email ?? 'Google User');
+      return _SettingsGroup(
+        children: [
+          Padding(
+            padding: const EdgeInsets.all(16),
+            child: Row(
+              children: [
+                CircleAvatar(
+                  radius: 22,
+                  backgroundColor: RmTokens.iosBlue,
+                  child: Text(
+                    display[0].toUpperCase(),
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        display,
+                        style: const TextStyle(
+                          color: RmTokens.textPrimary,
+                          fontSize: 16,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      if (account.email != null)
+                        Text(
+                          account.email!,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: RmTokens.textSecondary,
+                            fontSize: 13,
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+                TextButton(
+                  onPressed: () async {
+                    await ref.read(cloudSyncServiceProvider).signOut();
+                    await ref.read(routeRepositoryProvider).loadRoutes();
+                  },
+                  child: const Text(
+                    'Sign out',
+                    style: TextStyle(color: RmTokens.danger),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      );
+    }
+
+    return _SettingsGroup(
+      children: [
+        Padding(
+          padding: const EdgeInsets.all(16),
+          child: Row(
+            children: [
+              const Icon(
+                CupertinoIcons.person_crop_circle_fill,
+                color: RmTokens.iosBlue,
+                size: 32,
+              ),
+              const SizedBox(width: 12),
+              const Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Sign in with Google',
+                      style: TextStyle(
+                        color: RmTokens.textPrimary,
+                        fontSize: 16,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    Text(
+                      'Sync saved shortcuts across devices',
+                      style: TextStyle(
+                        color: RmTokens.textSecondary,
+                        fontSize: 13,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              FilledButton(
+                onPressed: _authBusy ? null : _handleGoogleSignIn,
+                child: _authBusy
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Colors.white,
+                        ),
+                      )
+                    : const Text('Sign in'),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Future<void> _handleGoogleSignIn() async {
+    setState(() => _authBusy = true);
+    try {
+      final service = ref.read(cloudSyncServiceProvider);
+      final err = await service.signInWithGoogle();
+      if (err == null) {
+        if (service.currentAccount == null ||
+            service.currentAccount!.isAnonymous) {
+          return;
+        }
+        await ref.read(routeRepositoryProvider).syncWithCloud();
+      } else if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(err)),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _authBusy = false);
+    }
   }
 }
 

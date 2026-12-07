@@ -24,6 +24,10 @@ final cloudSyncServiceProvider = Provider<CloudSyncService>((ref) {
   return CloudSyncService();
 });
 
+final authStateProvider = StreamProvider<CloudAccount?>((ref) {
+  return ref.watch(cloudSyncServiceProvider).authStateChanges();
+});
+
 final standardRoutingProvider = Provider<StandardRoutingService>((ref) {
   return StandardRoutingService();
 });

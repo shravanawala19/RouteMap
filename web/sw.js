@@ -1,4 +1,4 @@
-const SHELL_CACHE = 'routemap-shell-v10';
+const SHELL_CACHE = 'routemap-shell-v11';
 const TILE_CACHE = 'routemap-tiles-v1';
 
 self.addEventListener('install', (event) => {
@@ -46,6 +46,10 @@ self.addEventListener('fetch', (event) => {
         }
       })
     );
+    return;
+  }
+
+  if (url.origin === self.location.origin && url.pathname.startsWith('/api/')) {
     return;
   }
 
