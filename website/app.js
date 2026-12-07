@@ -11,9 +11,15 @@ import {
   getFirestore,
   collection,
   doc,
+  getDoc,
   setDoc,
+  updateDoc,
   deleteDoc,
   getDocs,
+  query,
+  where,
+  onSnapshot,
+  serverTimestamp,
 } from 'https://www.gstatic.com/firebasejs/11.9.1/firebase-firestore.js';
 
 const FIREBASE_CONFIG = {
@@ -33,6 +39,7 @@ const db = getFirestore(app);
 // ---------- State ----------
 const state = {
   user: null,
+  username: null,
   routes: [],
   filterMode: 'all',
   filterQuery: '',
@@ -41,6 +48,12 @@ const state = {
   navigation: null, // { route, lineLayer, activeStepIdx }
   userPos: { lat: 18.5204, lng: 73.8567 },
   gpsWatchId: null,
+  mapStyleIdx: 0,
+  sessions: [],
+  sessionsUnsub: null,
+  shareLinkUnsub: null,
+  activeShareToken: null,
+  peerMarkers: new Map(),
 };
 
 function loadSettings() {
@@ -290,9 +303,20 @@ const map = L.map('map', { zoomControl: false, attributionControl: false }).setV
   16
 );
 
-L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-  maxZoom: 19,
-}).addTo(map);
+const MAP_LAYERS = [
+  { name: 'Street', url: 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png' },
+  { name: 'Dark', url: 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png' },
+  { name: 'Satellite', url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}' },
+];
+
+let tileLayer = L.tileLayer(MAP_LAYERS[0].url, { maxZoom: 19 }).addTo(map);
+
+document.getElementById('map-layer-btn').onclick = () => {
+  state.mapStyleIdx = (state.mapStyleIdx + 1) % MAP_LAYERS.length;
+  map.removeLayer(tileLayer);
+  tileLayer = L.tileLayer(MAP_LAYERS[state.mapStyleIdx].url, { maxZoom: 19 }).addTo(map);
+  showToast(`Map style: ${MAP_LAYERS[state.mapStyleIdx].name}`);
+};
 
 const userMarker = L.circleMarker([state.userPos.lat, state.userPos.lng], {
   radius: 8,
@@ -323,6 +347,7 @@ function startGpsWatch() {
       if (state.navigation) {
         updateNavigationProgress();
       }
+      broadcastLiveLocation();
     },
     () => {
       document.getElementById('gps-status-text').textContent = 'Location off';
@@ -651,10 +676,12 @@ function renderRoutes() {
       <div class="route-actions">
         <button class="btn-accent flex-1" data-act="nav">Navigate</button>
         <button class="btn-secondary" data-act="rev">Reverse</button>
+        <button class="btn-secondary" data-act="gpx">GPX</button>
         <button class="btn-danger-ghost" data-act="del">Delete</button>
       </div>
     `;
     card.querySelector('[data-act="nav"]').onclick = () => startNavigation(r);
+    card.querySelector('[data-act="gpx"]').onclick = () => exportRouteGpx(r);
     card.querySelector('[data-act="rev"]').onclick = () => {
       const reversed = {
         ...r,
@@ -680,6 +707,328 @@ function escapeHtml(s) {
   return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
 
+function exportRouteGpx(route) {
+  const trkpts = (route.points || [])
+    .map((p) => `      <trkpt lat="${p.lat}" lon="${p.lng}"></trkpt>`)
+    .join('\n');
+  const gpx = `<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="RouteMap">\n  <trk><name>${escapeHtml(route.name)}</name><trkseg>\n${trkpts}\n  </trkseg></trk>\n</gpx>`;
+  const blob = new Blob([gpx], { type: 'application/gpx+xml' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `${route.name.replace(/[^a-z0-9_-]+/gi, '_')}.gpx`;
+  a.click();
+  URL.revokeObjectURL(a.href);
+}
+
+// ---------- Unique @username & Mutual Live Location Sharing ----------
+async function loadMyUsername() {
+  if (!state.user || state.user.isAnonymous) {
+    state.username = null;
+    return;
+  }
+  try {
+    const snap = await getDoc(doc(db, 'user_profiles', state.user.uid));
+    state.username = snap.data()?.username || null;
+  } catch (_) {
+    state.username = null;
+  }
+  renderAccountCard();
+}
+
+async function promptSetUsername() {
+  if (!state.user || state.user.isAnonymous) {
+    showToast('Sign in with Google first to set a @username.');
+    return;
+  }
+  const raw = window.prompt(
+    'Choose a unique @username (3-20 lowercase letters, numbers, or _):',
+    state.username || ''
+  );
+  if (!raw) return;
+  const clean = raw.trim().toLowerCase().replace(/^@/, '');
+  if (!/^[a-z0-9_]{3,20}$/.test(clean)) {
+    showToast('Use 3–20 lowercase letters, numbers, or underscores.');
+    return;
+  }
+  try {
+    const existing = await getDoc(doc(db, 'usernames', clean));
+    if (existing.exists() && existing.data()?.uid !== state.user.uid) {
+      showToast(`@${clean} is already taken.`);
+      return;
+    }
+    await setDoc(doc(db, 'usernames', clean), {
+      uid: state.user.uid,
+      email: state.user.email || '',
+      updatedAt: serverTimestamp(),
+    });
+    await setDoc(
+      doc(db, 'user_profiles', state.user.uid),
+      {
+        uid: state.user.uid,
+        username: clean,
+        email: (state.user.email || '').toLowerCase(),
+        displayName: state.user.displayName || clean,
+        updatedAt: serverTimestamp(),
+      },
+      { merge: true }
+    );
+    state.username = clean;
+    renderAccountCard();
+    showToast(`Username set to @${clean}`);
+  } catch (e) {
+    showToast(`Could not save username: ${e.message}`);
+  }
+}
+
+function subscribeLiveSessions() {
+  if (state.sessionsUnsub) {
+    state.sessionsUnsub();
+    state.sessionsUnsub = null;
+  }
+  if (!state.user || state.user.isAnonymous) {
+    state.sessions = [];
+    renderLiveSessions();
+    updatePeerMarkers();
+    return;
+  }
+  const q = query(
+    collection(db, 'live_location_sessions'),
+    where('participants', 'array-contains', state.user.uid)
+  );
+  state.sessionsUnsub = onSnapshot(q, (snap) => {
+    state.sessions = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    renderLiveSessions();
+    updatePeerMarkers();
+  });
+}
+
+async function broadcastLiveLocation() {
+  if (state.activeShareToken) {
+    try {
+      await setDoc(
+        doc(db, 'live_share_links', state.activeShareToken),
+        {
+          lat: state.userPos.lat,
+          lng: state.userPos.lng,
+          name: state.username ? `@${state.username}` : (state.user?.displayName || 'Friend'),
+          active: true,
+          updatedAt: serverTimestamp(),
+        },
+        { merge: true }
+      );
+    } catch (_) {}
+  }
+  if (!state.user || state.user.isAnonymous) return;
+  for (const s of state.sessions) {
+    if (s.status !== 'active') continue;
+    const isReq = s.requesterUid === state.user.uid;
+    const shouldShare = isReq ? s.mutual : true;
+    if (!shouldShare) continue;
+    const field = isReq ? 'requesterLocation' : 'targetLocation';
+    try {
+      await updateDoc(doc(db, 'live_location_sessions', s.id), {
+        [field]: {
+          latitude: state.userPos.lat,
+          longitude: state.userPos.lng,
+          updatedAt: Date.now(),
+        },
+      });
+    } catch (_) {}
+  }
+}
+
+function updatePeerMarkers() {
+  const activeIds = new Set();
+  const uid = state.user?.uid;
+  if (uid) {
+    for (const s of state.sessions) {
+      if (s.status !== 'active') continue;
+      const isReq = s.requesterUid === uid;
+      const loc = isReq ? s.targetLocation : (s.mutual ? s.requesterLocation : null);
+      if (!loc || loc.latitude == null || loc.longitude == null) continue;
+      const peerLabel = isReq ? (s.targetName || s.targetEmail || 'Friend') : (s.requesterName || s.requesterEmail || 'Friend');
+      activeIds.add(s.id);
+      if (state.peerMarkers.has(s.id)) {
+        state.peerMarkers.get(s.id).setLatLng([loc.latitude, loc.longitude]);
+      } else {
+        const m = L.circleMarker([loc.latitude, loc.longitude], {
+          radius: 9,
+          fillColor: '#30D158',
+          color: '#FFFFFF',
+          weight: 3,
+          fillOpacity: 1,
+        }).bindTooltip(peerLabel, { permanent: true, direction: 'top' }).addTo(map);
+        state.peerMarkers.set(s.id, m);
+      }
+    }
+  }
+  for (const [id, marker] of state.peerMarkers.entries()) {
+    if (!activeIds.has(id) && id !== 'shared_link') {
+      map.removeLayer(marker);
+      state.peerMarkers.delete(id);
+    }
+  }
+}
+
+function watchSharedLinkIfPresent() {
+  const token = new URLSearchParams(window.location.search).get('share');
+  if (!token) return;
+  if (state.shareLinkUnsub) state.shareLinkUnsub();
+  state.shareLinkUnsub = onSnapshot(doc(db, 'live_share_links', token), (snap) => {
+    const d = snap.data();
+    if (!d || d.lat == null || d.lng == null) return;
+    const label = d.name || 'Live Friend';
+    if (state.peerMarkers.has('shared_link')) {
+      state.peerMarkers.get('shared_link').setLatLng([d.lat, d.lng]);
+    } else {
+      const m = L.circleMarker([d.lat, d.lng], {
+        radius: 9,
+        fillColor: '#30D158',
+        color: '#FFFFFF',
+        weight: 3,
+        fillOpacity: 1,
+      }).bindTooltip(label, { permanent: true, direction: 'top' }).addTo(map);
+      state.peerMarkers.set('shared_link', m);
+      map.setView([d.lat, d.lng], 16);
+    }
+  });
+}
+
+function renderLiveSessions() {
+  const listEl = document.getElementById('friends-sessions-list');
+  if (!listEl) return;
+  if (!state.user || state.user.isAnonymous) {
+    listEl.innerHTML = `<div class="route-meta">Sign in with Google to send or accept mutual live location requests, or tap <strong>Share link</strong>.</div>`;
+    return;
+  }
+  if (!state.sessions.length) {
+    listEl.innerHTML = `<div class="route-meta">No active or pending live location requests yet.</div>`;
+    return;
+  }
+  listEl.innerHTML = '';
+  for (const s of state.sessions) {
+    const isReq = s.requesterUid === state.user.uid;
+    const peer = isReq ? (s.targetName || s.targetEmail || 'Friend') : (s.requesterName || s.requesterEmail || 'Friend');
+    const row = document.createElement('div');
+    row.className = 'session-card';
+    row.innerHTML = `
+      <div>
+        <div class="row-title">${escapeHtml(peer)}</div>
+        <div class="row-sub">${s.status === 'active' ? (s.mutual ? 'Mutual live' : 'Live') : (isReq ? 'Pending approval' : 'Incoming request')}</div>
+      </div>
+      <div class="header-actions" data-slot="btns"></div>
+    `;
+    const slot = row.querySelector('[data-slot="btns"]');
+    if (s.status === 'pending' && !isReq) {
+      const acc = document.createElement('button');
+      acc.className = 'btn-chip';
+      acc.style.color = '#30D158';
+      acc.textContent = 'Accept';
+      acc.onclick = async () => {
+        await updateDoc(doc(db, 'live_location_sessions', s.id), { status: 'active' });
+        broadcastLiveLocation();
+      };
+      slot.appendChild(acc);
+    }
+    const stop = document.createElement('button');
+    stop.className = 'btn-chip';
+    stop.style.color = '#FF453A';
+    stop.textContent = s.status === 'active' ? 'Stop' : 'Remove';
+    stop.onclick = async () => {
+      await deleteDoc(doc(db, 'live_location_sessions', s.id));
+    };
+    slot.appendChild(stop);
+    listEl.appendChild(row);
+  }
+}
+
+document.getElementById('friends-btn').onclick = () => {
+  document.getElementById('friends-modal').classList.remove('hidden');
+  renderLiveSessions();
+};
+document.getElementById('friends-close-btn').onclick = () => {
+  document.getElementById('friends-modal').classList.add('hidden');
+};
+document.getElementById('send-loc-req-btn').onclick = async () => {
+  if (!state.user || state.user.isAnonymous) {
+    showToast('Sign in with Google first to request a friend\'s live location.');
+    return;
+  }
+  const raw = document.getElementById('friend-target-input').value.trim();
+  if (!raw) return;
+  const mutual = document.getElementById('friend-mutual-chk').checked;
+  let targetUid = null;
+  let targetName = raw;
+  try {
+    if (!raw.includes('@') || raw.startsWith('@')) {
+      const clean = raw.toLowerCase().replace(/^@/, '');
+      const udoc = await getDoc(doc(db, 'usernames', clean));
+      if (!udoc.exists()) {
+        showToast(`User @${clean} not found.`);
+        return;
+      }
+      targetUid = udoc.data().uid;
+      targetName = `@${clean}`;
+    } else {
+      const q = query(collection(db, 'user_profiles'), where('email', '==', raw.toLowerCase()));
+      const snap = await getDocs(q);
+      if (snap.empty) {
+        showToast(`No user found for ${raw}.`);
+        return;
+      }
+      targetUid = snap.docs[0].id;
+      targetName = snap.docs[0].data().displayName || raw;
+    }
+    const id = crypto.randomUUID();
+    await setDoc(doc(db, 'live_location_sessions', id), {
+      requesterUid: state.user.uid,
+      requesterEmail: state.user.email || '',
+      requesterName: state.username ? `@${state.username}` : (state.user.displayName || 'Friend'),
+      targetUid,
+      targetName,
+      participants: [state.user.uid, targetUid],
+      mutual,
+      status: 'pending',
+      createdAt: serverTimestamp(),
+    });
+    document.getElementById('friend-target-input').value = '';
+    showToast(`Sent live location request to ${targetName}`);
+  } catch (e) {
+    showToast(`Request failed: ${e.message}`);
+  }
+};
+
+document.getElementById('create-share-link-btn').onclick = async () => {
+  const token = state.activeShareToken || crypto.randomUUID().slice(0, 12);
+  state.activeShareToken = token;
+  await broadcastLiveLocation();
+  const url = `${window.location.origin}/?share=${token}`;
+  try {
+    await navigator.clipboard.writeText(url);
+    showToast('Live location link copied!');
+  } catch (_) {
+    window.prompt('Copy your live location link:', url);
+  }
+};
+
+async function refreshTileCacheCount() {
+  const el = document.getElementById('set-cache-count');
+  if (!el || !('caches' in window)) return;
+  try {
+    const cache = await caches.open('routemap-tiles-v1');
+    const keys = await cache.keys();
+    el.textContent = `${keys.length} tiles stored on this device`;
+  } catch (_) {}
+}
+
+document.getElementById('clear-cache-btn').onclick = async () => {
+  if ('caches' in window) {
+    await caches.delete('routemap-tiles-v1');
+  }
+  await refreshTileCacheCount();
+  showToast('Offline map cache cleared');
+};
+
 // ---------- Settings & Account Card ----------
 function renderAccountCard() {
   const el = document.getElementById('settings-account-card');
@@ -687,19 +1036,26 @@ function renderAccountCard() {
   if (u && !u.isAnonymous) {
     const name = u.displayName || u.email || 'Google User';
     el.innerHTML = `
-      <div class="settings-row">
-        <div style="display:flex;align-items:center;gap:12px;min-width:0;flex:1;">
+      <div class="settings-row col">
+        <div style="display:flex;align-items:center;gap:12px;">
           <div class="avatar-circle">${escapeHtml(name[0].toUpperCase())}</div>
-          <div style="min-width:0;">
+          <div style="min-width:0;flex:1;">
             <div class="row-title">${escapeHtml(name)}</div>
-            <div class="row-sub" style="overflow:hidden;text-overflow:ellipsis;">${escapeHtml(u.email || '')}</div>
+            <div class="row-sub" style="overflow:hidden;text-overflow:ellipsis;">${state.username ? `@${escapeHtml(state.username)} • ` : ''}${escapeHtml(u.email || '')}</div>
           </div>
         </div>
-        <button id="settings-signout-btn" class="btn-danger-ghost">Sign out</button>
+        <div class="profile-actions">
+          <button id="settings-uname-btn" class="btn-chip flex-1">${state.username ? `@${escapeHtml(state.username)}` : 'Set @username'}</button>
+          <button id="settings-sync-btn" class="btn-chip flex-1">Sync now</button>
+          <button id="settings-signout-btn" class="btn-chip" style="color:#FF453A;">Sign out</button>
+        </div>
       </div>
     `;
+    document.getElementById('settings-uname-btn').onclick = promptSetUsername;
+    document.getElementById('settings-sync-btn').onclick = syncWithCloud;
     document.getElementById('settings-signout-btn').onclick = async () => {
       await signOut(auth);
+      state.username = null;
       loadLocalRoutes();
       showToast('Signed out');
     };
@@ -858,13 +1214,17 @@ onAuthStateChanged(auth, (user) => {
   state.user = user;
   renderAccountCard();
   loadLocalRoutes();
+  subscribeLiveSessions();
   if (user && !user.isAnonymous) {
+    loadMyUsername();
     syncWithCloud();
   }
 });
 
 (async function boot() {
   startGpsWatch();
+  watchSharedLinkIfPresent();
+  refreshTileCacheCount();
   renderAccountCard();
   loadLocalRoutes();
   await completePendingGoogleRedirect();
