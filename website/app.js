@@ -384,14 +384,20 @@ async function syncWithCloud({ uploadAllLocal = false } = {}) {
       byId.set(r.id, r);
     }
     const cloudIds = new Set();
-    snap.forEach((d) => {
+    const deletedIds = loadDeletedRouteIds();
+    for (const d of snap.docs) {
       const data = d.data();
       const rid = (data && data.id) || d.id;
-      if (data && rid) {
-        cloudIds.add(rid);
-        byId.set(rid, { ...data, id: rid, isCloudBackedUp: true });
+      if (!data || !rid) continue;
+      if (deletedIds.has(rid)) {
+        try {
+          await deleteDoc(doc(colRef, d.id));
+        } catch (_) {}
+        continue;
       }
-    });
+      cloudIds.add(rid);
+      byId.set(rid, { ...data, id: rid, cloudDocId: d.id, isCloudBackedUp: true });
+    }
 
     let uploadedCount = 0;
     for (const r of state.routes) {
@@ -424,6 +430,23 @@ async function syncWithCloud({ uploadAllLocal = false } = {}) {
   }
 }
 
+function deletedIdsStorageKey() {
+  return `rm_deleted_routes_v1_${ownerId()}`;
+}
+
+function loadDeletedRouteIds() {
+  try {
+    const raw = localStorage.getItem(deletedIdsStorageKey());
+    return new Set(raw ? JSON.parse(raw) : []);
+  } catch (_) {
+    return new Set();
+  }
+}
+
+function saveDeletedRouteIds(set) {
+  localStorage.setItem(deletedIdsStorageKey(), JSON.stringify(Array.from(set)));
+}
+
 function subscribeCloudRoutes() {
   if (state.routesUnsub) {
     state.routesUnsub();
@@ -434,16 +457,26 @@ function subscribeCloudRoutes() {
   state.routesUnsub = onSnapshot(
     colRef,
     (snap) => {
+      const deletedIds = loadDeletedRouteIds();
       const byId = new Map(state.routes.map((r) => [r.id, r]));
       let changed = false;
-      snap.forEach((d) => {
-        const data = d.data();
-        const rid = (data && data.id) || d.id;
-        if (data && rid && !byId.has(rid)) {
-          byId.set(rid, { ...data, id: rid, isCloudBackedUp: true });
+
+      for (const ch of snap.docChanges()) {
+        const data = ch.doc.data();
+        const rid = (data && data.id) || ch.doc.id;
+        if (ch.type === 'removed') {
+          if (byId.has(rid)) {
+            byId.delete(rid);
+            changed = true;
+          }
+          continue;
+        }
+        if (data && rid && !deletedIds.has(rid) && !byId.has(rid)) {
+          byId.set(rid, { ...data, id: rid, cloudDocId: ch.doc.id, isCloudBackedUp: true });
           changed = true;
         }
-      });
+      }
+
       if (changed) {
         state.routes = Array.from(byId.values()).sort(
           (a, b) => new Date(b.createdAt) - new Date(a.createdAt)
@@ -467,11 +500,31 @@ async function uploadRouteToCloud(route) {
   }
 }
 
-async function deleteRouteFromCloud(routeId) {
+async function deleteRouteFromCloud(routeOrId) {
+  const routeId = typeof routeOrId === 'string' ? routeOrId : routeOrId?.id;
+  const cloudDocId = typeof routeOrId === 'object' ? routeOrId?.cloudDocId : null;
+  if (!routeId) return;
+
+  const deletedIds = loadDeletedRouteIds();
+  deletedIds.add(routeId);
+  saveDeletedRouteIds(deletedIds);
+
   if (!state.user || state.user.isAnonymous) return;
   try {
-    await deleteDoc(doc(db, 'users', state.user.uid, 'routes', routeId));
-  } catch (_) {}
+    const colRef = collection(db, 'users', state.user.uid, 'routes');
+    await deleteDoc(doc(colRef, routeId));
+    if (cloudDocId && cloudDocId !== routeId) {
+      await deleteDoc(doc(colRef, cloudDocId));
+    }
+    const qSnap = await getDocs(query(colRef, where('id', '==', routeId)));
+    for (const d of qSnap.docs) {
+      await deleteDoc(doc(colRef, d.id));
+    }
+    deletedIds.delete(routeId);
+    saveDeletedRouteIds(deletedIds);
+  } catch (_) {
+    // Keep routeId in deletedIds so it won't resurrect and gets cleaned up on next sync
+  }
 }
 
 // ---------- Leaflet Map ----------
@@ -1374,7 +1427,7 @@ function renderRoutes() {
       state.routes = state.routes.filter((x) => x.id !== r.id);
       saveLocalRoutes();
       renderRoutes();
-      await deleteRouteFromCloud(r.id);
+      await deleteRouteFromCloud(r);
       showToast(`Deleted "${r.name}"`);
     };
     listEl.appendChild(card);
