@@ -1283,12 +1283,16 @@ function renderRoutes() {
       </div>
       <div class="route-actions">
         <button class="btn-primary flex-1" data-act="nav">Navigate</button>
+        <button class="btn-secondary" data-act="share">Share</button>
+        <button class="btn-secondary" data-act="map">${r.offlineMapCached ? 'Map Saved ✓' : 'Download Map'}</button>
         <button class="btn-secondary" data-act="rev">Reverse</button>
         <button class="btn-secondary" data-act="gpx">GPX</button>
         <button class="btn-danger-ghost" data-act="del">Delete</button>
       </div>
     `;
     card.querySelector('[data-act="nav"]').onclick = () => startNavigation(r);
+    card.querySelector('[data-act="share"]').onclick = () => shareRoute(r);
+    card.querySelector('[data-act="map"]').onclick = (e) => downloadRouteMap(r, e.currentTarget);
     card.querySelector('[data-act="gpx"]').onclick = () => exportRouteGpx(r);
     card.querySelector('[data-act="rev"]').onclick = () => {
       const reversed = {
@@ -1326,6 +1330,179 @@ function exportRouteGpx(route) {
   a.download = `${route.name.replace(/[^a-z0-9_-]+/gi, '_')}.gpx`;
   a.click();
   URL.revokeObjectURL(a.href);
+}
+
+function sampleRoutePoints(points, maxCount = 120) {
+  if (!points || points.length <= maxCount) return points || [];
+  const step = (points.length - 1) / (maxCount - 1);
+  const out = [];
+  for (let i = 0; i < maxCount; i++) {
+    out.push(points[Math.round(i * step)]);
+  }
+  return out;
+}
+
+function encodeRouteToToken(route) {
+  const payload = {
+    n: route.name,
+    p: sampleRoutePoints(route.points, 120).map((pt) => [
+      Number(pt.lat.toFixed(5)),
+      Number(pt.lng.toFixed(5)),
+    ]),
+  };
+  const json = JSON.stringify(payload);
+  const bytes = new TextEncoder().encode(json);
+  let bin = '';
+  for (const b of bytes) bin += String.fromCharCode(b);
+  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+async function shareRoute(route) {
+  const token = encodeRouteToToken(route);
+  const shareUrl = `${window.location.origin}/#route=${token}`;
+  const summary = `Follow my RouteMap shortcut "${route.name}" (${formatDist(route.distanceMeters || 0)})`;
+  if (navigator.share) {
+    try {
+      await navigator.share({
+        title: `RouteMap • ${route.name}`,
+        text: summary,
+        url: shareUrl,
+      });
+      return;
+    } catch (err) {
+      if (err && err.name === 'AbortError') return;
+    }
+  }
+  try {
+    await navigator.clipboard.writeText(shareUrl);
+    showToast('Route share link copied!');
+  } catch {
+    prompt('Copy this route share link:', shareUrl);
+  }
+}
+
+function importSharedRouteFromUrl() {
+  const hash = window.location.hash || '';
+  if (!hash.startsWith('#route=')) return;
+  try {
+    let b64 = hash.slice(7).replace(/-/g, '+').replace(/_/g, '/');
+    while (b64.length % 4) b64 += '=';
+    const bin = atob(b64);
+    const bytes = Uint8Array.from(bin, (c) => c.charCodeAt(0));
+    const data = JSON.parse(new TextDecoder().decode(bytes));
+    if (!data || !Array.isArray(data.p) || data.p.length < 2) return;
+    const pts = data.p.map(([lat, lng]) => ({ lat: Number(lat), lng: Number(lng) }));
+    const name = String(data.n || 'Shared Shortcut');
+    const exists = state.routes.some(
+      (r) =>
+        r.name === name &&
+        r.points?.length >= 2 &&
+        haversineMeters(r.points[0], pts[0]) < 15 &&
+        haversineMeters(r.points[r.points.length - 1], pts[pts.length - 1]) < 15
+    );
+    if (!exists) {
+      const route = {
+        id: crypto.randomUUID(),
+        name,
+        points: pts,
+        waypoints: [],
+        distanceMeters: Math.round(totalDistance(pts)),
+        durationSeconds: 0,
+        createdAt: new Date().toISOString(),
+        isCloudBackedUp: false,
+      };
+      state.routes.unshift(route);
+      saveLocalRoutes();
+      renderRoutes();
+    }
+    history.replaceState(null, '', window.location.pathname + window.location.search);
+    switchTab('routes');
+    showToast(`Imported shared route: ${name}`);
+  } catch {
+    // Ignore malformed shared route hash
+  }
+}
+
+function latLngToTile(lat, lng, zoom) {
+  const n = 2 ** zoom;
+  const x = Math.floor(((lng + 180) / 360) * n);
+  const latRad = (lat * Math.PI) / 180;
+  const y = Math.floor(((1 - Math.log(Math.tan(latRad) + 1 / Math.cos(latRad)) / Math.PI) / 2) * n);
+  return { x: Math.max(0, Math.min(n - 1, x)), y: Math.max(0, Math.min(n - 1, y)) };
+}
+
+async function downloadRouteMap(route, btnEl) {
+  if (!('caches' in window)) {
+    showToast('Offline map cache unavailable in this browser');
+    return;
+  }
+  const pts = route.points || [];
+  if (pts.length < 2) return;
+
+  let minLat = Infinity, maxLat = -Infinity, minLng = Infinity, maxLng = -Infinity;
+  for (const p of pts) {
+    if (p.lat < minLat) minLat = p.lat;
+    if (p.lat > maxLat) maxLat = p.lat;
+    if (p.lng < minLng) minLng = p.lng;
+    if (p.lng > maxLng) maxLng = p.lng;
+  }
+
+  const urls = [];
+  const zooms = [14, 15, 16, 17];
+  for (const z of zooms) {
+    const tl = latLngToTile(maxLat, minLng, z);
+    const br = latLngToTile(minLat, maxLng, z);
+    const pad = z <= 15 ? 1 : 0;
+    for (let x = tl.x - pad; x <= br.x + pad; x++) {
+      for (let y = tl.y - pad; y <= br.y + pad; y++) {
+        if (x < 0 || y < 0 || x >= 2 ** z || y >= 2 ** z) continue;
+        urls.push(`https://a.tile.openstreetmap.org/${z}/${x}/${y}.png`);
+        if (urls.length >= 100) break;
+      }
+      if (urls.length >= 100) break;
+    }
+    if (urls.length >= 100) break;
+  }
+
+  btnEl.disabled = true;
+  const cache = await caches.open('routemap-tiles-v1');
+  let done = 0;
+  let fetched = 0;
+  const batchSize = 6;
+
+  for (let i = 0; i < urls.length; i += batchSize) {
+    const batch = urls.slice(i, i + batchSize);
+    await Promise.all(
+      batch.map(async (u) => {
+        try {
+          const hit = await cache.match(u);
+          if (!hit) {
+            const resp = await fetch(u, { mode: 'cors' });
+            if (resp.ok) {
+              await cache.put(u, resp.clone());
+              fetched++;
+            }
+          }
+        } catch {
+          // Ignore individual tile fetch errors
+        } finally {
+          done++;
+        }
+      })
+    );
+    btnEl.textContent = `${done}/${urls.length}`;
+  }
+
+  route.offlineMapCached = true;
+  saveLocalRoutes();
+  btnEl.disabled = false;
+  btnEl.textContent = 'Map Saved ✓';
+  await refreshTileCacheCount();
+  showToast(
+    fetched > 0
+      ? `Downloaded ${fetched} map tiles for offline use`
+      : `All ${urls.length} map tiles already cached`
+  );
 }
 
 // ---------- Unique @username & Mutual Live Location Sharing ----------
@@ -1921,6 +2098,7 @@ onAuthStateChanged(auth, (user) => {
   refreshTileCacheCount();
   renderAccountCard();
   loadLocalRoutes();
+  importSharedRouteFromUrl();
   await completePendingGoogleRedirect();
 
   if (!localStorage.getItem('rm_onboarding_done_v1') && !auth.currentUser) {

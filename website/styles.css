@@ -621,6 +621,7 @@ button, label.btn-chip {
 
 .route-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
 }
 
