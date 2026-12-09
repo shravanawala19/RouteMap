@@ -983,7 +983,7 @@ button, label.btn-chip {
   display: flex;
   align-items: flex-start;
   justify-content: center;
-  transition: transform 0.25s linear;
+  transition: transform 0.1s ease-out;
   pointer-events: none;
 }
 
@@ -1019,7 +1019,7 @@ button, label.btn-chip {
   display: flex;
   align-items: center;
   justify-content: center;
-  transition: transform 0.22s linear;
+  transition: transform 0.1s ease-out;
 }
 
 /* Google Maps-style Top Turn Banner during Active Navigation */

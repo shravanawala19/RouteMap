@@ -56,6 +56,9 @@ const state = {
   navigation: null, // { route, turns, announcedIdx, isTemporary }
   userPos: { lat: 18.5204, lng: 73.8567 },
   userHeading: 0,
+  renderHeading: 0,
+  lastCompassAt: 0,
+  compassListening: false,
   hasGpsFix: false,
   gpsAccuracy: null,
   lastGpsAt: 0,
@@ -429,8 +432,22 @@ document.getElementById('map-layer-btn').onclick = () => {
   showToast(`Map style: ${layerCfg.name}`);
 };
 
+function updateUserHeading(targetDeg, fromCompass = false) {
+  if (typeof targetDeg !== 'number' || Number.isNaN(targetDeg)) return;
+  const normalized = ((targetDeg % 360) + 360) % 360;
+  const currentMod = ((state.renderHeading % 360) + 360) % 360;
+  let delta = ((normalized - currentMod + 540) % 360) - 180;
+  // Smooth magnetometer noise slightly while keeping phone rotation snappy
+  if (fromCompass) {
+    if (Math.abs(delta) < 1.2) return;
+    delta *= 0.45;
+  }
+  state.renderHeading += delta;
+  state.userHeading = ((state.renderHeading % 360) + 360) % 360;
+}
+
 function buildUserMarkerHtml() {
-  const deg = Math.round(state.userHeading || 0);
+  const deg = Math.round(state.renderHeading || 0);
   if (state.navigation) {
     return `
       <div class="gm-loc-wrap">
@@ -480,7 +497,7 @@ function refreshUserMarker() {
     if (el) {
       const rotatable = el.querySelector('.gm-nav-puck, .gm-heading-cone');
       if (rotatable) {
-        rotatable.style.transform = `rotate(${Math.round(state.userHeading || 0)}deg)`;
+        rotatable.style.transform = `rotate(${Math.round(state.renderHeading || 0)}deg)`;
       }
     }
   }
@@ -496,24 +513,60 @@ let recPinMarkers = [];
 let stdLine = null;
 let navLine = null;
 
+function attachCompassListeners() {
+  if (state.compassListening) return;
+  state.compassListening = true;
+
+  const handleOrientation = (ev) => {
+    let heading = null;
+    if (typeof ev.webkitCompassHeading === 'number' && !Number.isNaN(ev.webkitCompassHeading)) {
+      heading = ev.webkitCompassHeading;
+    } else if (typeof ev.alpha === 'number' && !Number.isNaN(ev.alpha)) {
+      // Prefer absolute compass on Android; fallback to relative alpha if absolute isn't supported
+      if (ev.type === 'deviceorientationabsolute' || ev.absolute === true || state.lastCompassAt === 0) {
+        const screenAngle =
+          (window.screen && window.screen.orientation && typeof window.screen.orientation.angle === 'number'
+            ? window.screen.orientation.angle
+            : typeof window.orientation === 'number'
+              ? window.orientation
+              : 0) || 0;
+        heading = (360 - ev.alpha + screenAngle) % 360;
+      }
+    }
+    if (heading !== null && !Number.isNaN(heading)) {
+      state.lastCompassAt = Date.now();
+      updateUserHeading(heading, true);
+      refreshUserMarker();
+    }
+  };
+
+  window.addEventListener('deviceorientationabsolute', handleOrientation, true);
+  window.addEventListener('deviceorientation', handleOrientation, true);
+}
+
 function startCompassWatch() {
   if (!('DeviceOrientationEvent' in window)) return;
-  window.addEventListener(
-    'deviceorientation',
-    (ev) => {
-      let heading = null;
-      if (typeof ev.webkitCompassHeading === 'number') {
-        heading = ev.webkitCompassHeading;
-      } else if (typeof ev.alpha === 'number' && ev.absolute) {
-        heading = (360 - ev.alpha) % 360;
+
+  // iOS 13+ Safari requires DeviceOrientationEvent.requestPermission() inside a user click gesture
+  if (typeof DeviceOrientationEvent.requestPermission === 'function') {
+    const onUserClick = async () => {
+      try {
+        const res = await DeviceOrientationEvent.requestPermission();
+        if (res === 'granted') {
+          document.removeEventListener('click', onUserClick, true);
+          attachCompassListeners();
+        } else if (res === 'denied') {
+          document.removeEventListener('click', onUserClick, true);
+        }
+      } catch {
+        // Keep listener so the next tap/click can request permission cleanly
       }
-      if (heading !== null && !Number.isNaN(heading)) {
-        state.userHeading = heading;
-        refreshUserMarker();
-      }
-    },
-    true
-  );
+    };
+    document.addEventListener('click', onUserClick, true);
+    return;
+  }
+
+  attachCompassListeners();
 }
 
 function startGpsWatch() {
@@ -558,10 +611,13 @@ function startGpsWatch() {
       }
 
       const moved = state.hasGpsFix ? haversineMeters(state.userPos, nextPos) : 0;
-      if (typeof pos.coords.heading === 'number' && !Number.isNaN(pos.coords.heading) && (pos.coords.speed || 0) > 0.6) {
-        state.userHeading = pos.coords.heading;
-      } else if (state.hasGpsFix && moved >= 3) {
-        state.userHeading = computeBearing(state.userPos, nextPos);
+      const hasLiveCompass = now - state.lastCompassAt < 3000;
+      if (!hasLiveCompass) {
+        if (typeof pos.coords.heading === 'number' && !Number.isNaN(pos.coords.heading) && (pos.coords.speed || 0) > 0.6) {
+          updateUserHeading(pos.coords.heading, false);
+        } else if (state.hasGpsFix && moved >= 3) {
+          updateUserHeading(computeBearing(state.userPos, nextPos), false);
+        }
       }
 
       const isFirstFix = !state.hasGpsFix;
