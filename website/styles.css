@@ -20,16 +20,25 @@
   -webkit-tap-highlight-color: transparent;
 }
 
-html, body, #app {
+html, body {
   width: 100%;
   height: 100%;
-  height: 100dvh;
   background: var(--bg);
   color: var(--text);
   font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", system-ui, sans-serif;
   overflow: hidden;
   overscroll-behavior: none;
   -webkit-text-size-adjust: 100%;
+}
+
+#app {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  background: var(--bg);
+  color: var(--text);
+  overflow: hidden;
 }
 
 button, label, input {
@@ -83,7 +92,7 @@ button, label, input {
 
 .map-top-bar {
   position: absolute;
-  top: max(12px, env(safe-area-inset-top));
+  top: calc(env(safe-area-inset-top, 0px) + 10px);
   left: 14px;
   right: 14px;
   z-index: 500;
@@ -1080,7 +1089,7 @@ button, label.btn-chip {
 /* Google Maps-style Top Turn Banner during Active Navigation */
 .nav-top-banner {
   position: absolute;
-  top: max(12px, env(safe-area-inset-top));
+  top: calc(env(safe-area-inset-top, 0px) + 10px);
   left: 14px;
   right: 14px;
   max-width: 520px;
