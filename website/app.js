@@ -72,6 +72,7 @@ const state = {
   shareLinkUnsub: null,
   activeShareToken: null,
   peerMarkers: new Map(),
+  meetupPoint: null,
 };
 
 function loadSettings() {
@@ -1747,6 +1748,175 @@ function updatePeerMarkers() {
       state.peerMarkers.delete(id);
     }
   }
+  updateMeetupSectionStatus();
+}
+
+let meetupMarker = null;
+let meetupLines = null;
+
+function collectLiveParticipants() {
+  const participants = [{ label: 'You', lat: state.userPos.lat, lng: state.userPos.lng }];
+  for (const [, marker] of state.peerMarkers.entries()) {
+    const ll = marker.getLatLng();
+    const tip = marker.getTooltip()?.getContent() || 'Friend';
+    participants.push({ label: String(tip), lat: ll.lat, lng: ll.lng });
+  }
+  return participants;
+}
+
+function updateMeetupSectionStatus() {
+  const sub = document.getElementById('meetup-status-sub');
+  if (!sub) return;
+  const count = collectLiveParticipants().length;
+  sub.textContent =
+    count >= 2
+      ? `${count} people live — ready to find closest meetup spot`
+      : 'Share with 1+ friend to find the closest meetup spot';
+}
+
+function computeGeometricMedian(points) {
+  if (!points || !points.length) return null;
+  if (points.length === 1) return { lat: points[0].lat, lng: points[0].lng };
+
+  let cur = {
+    lat: points.reduce((s, p) => s + p.lat, 0) / points.length,
+    lng: points.reduce((s, p) => s + p.lng, 0) / points.length,
+  };
+  const cosLat = Math.cos((cur.lat * Math.PI) / 180) || 1;
+
+  for (let iter = 0; iter < 30; iter++) {
+    let numLat = 0;
+    let numLng = 0;
+    let den = 0;
+    let exactMatch = null;
+    for (const p of points) {
+      const dx = (p.lng - cur.lng) * cosLat;
+      const dy = p.lat - cur.lat;
+      const dist = Math.hypot(dx, dy);
+      if (dist < 1e-7) {
+        exactMatch = p;
+        break;
+      }
+      const w = 1 / dist;
+      numLat += p.lat * w;
+      numLng += p.lng * w;
+      den += w;
+    }
+    if (exactMatch) {
+      cur = { lat: exactMatch.lat, lng: exactMatch.lng };
+      break;
+    }
+    if (den > 0) {
+      const next = { lat: numLat / den, lng: numLng / den };
+      if (haversineMeters(cur, next) < 0.5) {
+        cur = next;
+        break;
+      }
+      cur = next;
+    }
+  }
+  return cur;
+}
+
+function clearMeetupPoint() {
+  if (meetupMarker) {
+    map.removeLayer(meetupMarker);
+    meetupMarker = null;
+  }
+  if (meetupLines) {
+    map.removeLayer(meetupLines);
+    meetupLines = null;
+  }
+  state.meetupPoint = null;
+  document.getElementById('meetup-result')?.classList.add('hidden');
+}
+
+async function findClosestMeetupPoint() {
+  const participants = collectLiveParticipants();
+  if (participants.length < 2) {
+    showToast('Need at least 2 people sharing live location');
+    return;
+  }
+  const btn = document.getElementById('find-meetup-btn');
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = 'Finding...';
+  }
+  try {
+    let spot = computeGeometricMedian(participants);
+    let placeName = 'Meetup Point';
+
+    try {
+      const nearResp = await fetch(
+        `https://router.project-osrm.org/nearest/v1/driving/${spot.lng},${spot.lat}`
+      );
+      if (nearResp.ok) {
+        const nearData = await nearResp.json();
+        const wp = nearData.waypoints?.[0];
+        if (wp?.location?.length === 2) {
+          spot = { lat: wp.location[1], lng: wp.location[0] };
+          if (wp.name) placeName = wp.name;
+        }
+      }
+    } catch {}
+
+    try {
+      const revResp = await fetch(
+        `https://nominatim.openstreetmap.org/reverse?lat=${spot.lat}&lon=${spot.lng}&format=json`
+      );
+      if (revResp.ok) {
+        const revData = await revResp.json();
+        if (revData?.display_name) {
+          placeName = revData.display_name.split(',')[0].trim() || placeName;
+        }
+      }
+    } catch {}
+
+    clearMeetupPoint();
+    meetupMarker = L.circleMarker([spot.lat, spot.lng], {
+      radius: 10,
+      fillColor: '#AF52DE',
+      color: '#FFFFFF',
+      weight: 3,
+      fillOpacity: 1,
+    })
+      .bindTooltip(`Meetup: ${placeName}`, { permanent: true, direction: 'top' })
+      .addTo(map);
+
+    const linesGroup = L.layerGroup();
+    const bounds = [[spot.lat, spot.lng]];
+    const summaries = [];
+    for (const p of participants) {
+      bounds.push([p.lat, p.lng]);
+      const d = haversineMeters(p, spot);
+      summaries.push(`${p.label}: ${formatDist(d)}`);
+      L.polyline(
+        [
+          [p.lat, p.lng],
+          [spot.lat, spot.lng],
+        ],
+        {
+          color: '#AF52DE',
+          weight: 2.5,
+          opacity: 0.75,
+          dashArray: '6 6',
+        }
+      ).addTo(linesGroup);
+    }
+    meetupLines = linesGroup.addTo(map);
+    map.fitBounds(bounds, { padding: [60, 60] });
+
+    state.meetupPoint = { ...spot, name: placeName };
+    document.getElementById('meetup-place-name').textContent = `Meetup: ${placeName}`;
+    document.getElementById('meetup-dist-summary').textContent = summaries.join(' • ');
+    document.getElementById('meetup-result').classList.remove('hidden');
+    showToast(`Closest meetup: ${placeName}`);
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = 'Find Meetup';
+    }
+  }
 }
 
 function watchSharedLinkIfPresent() {
@@ -1772,6 +1942,7 @@ function watchSharedLinkIfPresent() {
       state.peerMarkers.set('shared_link', m);
       map.setView([lat, lng], 16);
     }
+    updateMeetupSectionStatus();
   });
 }
 
@@ -1840,6 +2011,15 @@ function closeFriendsModal() {
 document.getElementById('friends-btn').onclick = () => {
   friendsModalEl.classList.remove('hidden', 'closing');
   renderLiveSessions();
+  updateMeetupSectionStatus();
+};
+document.getElementById('find-meetup-btn').onclick = findClosestMeetupPoint;
+document.getElementById('meetup-clear-btn').onclick = clearMeetupPoint;
+document.getElementById('meetup-nav-btn').onclick = () => {
+  if (!state.meetupPoint) return;
+  const { lat, lng, name } = state.meetupPoint;
+  closeFriendsModal();
+  startStandardRoute(lat, lng, name);
 };
 friendsModalEl.addEventListener('click', (e) => {
   if (e.target === friendsModalEl) closeFriendsModal();

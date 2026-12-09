@@ -378,6 +378,26 @@
           <button id="create-share-link-btn" class="btn-secondary">Share link</button>
         </div>
 
+        <div id="meetup-section" class="meetup-section">
+          <div class="row-between" style="gap: 10px;">
+            <div style="min-width: 0; flex: 1;">
+              <div class="row-title" style="font-size: 14px;">Meet in the Middle</div>
+              <div id="meetup-status-sub" class="route-meta">Share with 1+ friend to find the closest meetup spot</div>
+            </div>
+            <button id="find-meetup-btn" class="btn-secondary" style="white-space: nowrap;">Find Meetup</button>
+          </div>
+          <div id="meetup-result" class="meetup-result hidden">
+            <div style="min-width: 0; flex: 1;">
+              <div id="meetup-place-name" class="row-title" style="font-size: 14px;">Meetup Point</div>
+              <div id="meetup-dist-summary" class="route-meta"></div>
+            </div>
+            <div class="btn-row" style="margin-top: 8px;">
+              <button id="meetup-nav-btn" class="btn-primary flex-1">Navigate to Meetup</button>
+              <button id="meetup-clear-btn" class="btn-secondary">Clear</button>
+            </div>
+          </div>
+        </div>
+
         <div id="friends-sessions-list" class="sessions-list"></div>
       </div>
     </section>
