@@ -1,4 +1,4 @@
-const SHELL_CACHE = 'routemap-web-v29';
+const SHELL_CACHE = 'routemap-web-v30';
 const TILE_CACHE = 'routemap-tiles-v1';
 
 self.addEventListener('install', (event) => {

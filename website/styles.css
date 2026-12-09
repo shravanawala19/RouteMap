@@ -295,7 +295,7 @@ button, label, input {
   position: absolute;
   left: 16px;
   right: 16px;
-  bottom: calc(90px + env(safe-area-inset-bottom, 0px));
+  bottom: calc(74px + max(10px, calc(env(safe-area-inset-bottom, 0px) - 12px)));
   max-width: 460px;
   margin: 0 auto;
   z-index: 500;
@@ -762,7 +762,7 @@ button, label.btn-chip {
 .tab-bar {
   position: fixed;
   left: 50%;
-  bottom: max(10px, calc(4px + env(safe-area-inset-bottom, 0px)));
+  bottom: max(10px, calc(env(safe-area-inset-bottom, 0px) - 12px));
   transform: translateX(-50%);
   width: min(340px, calc(100% - 40px));
   z-index: 600;
@@ -985,7 +985,7 @@ button, label.btn-chip {
   .bottom-sheet {
     left: 12px;
     right: 12px;
-    bottom: calc(82px + env(safe-area-inset-bottom, 0px));
+    bottom: calc(68px + max(10px, calc(env(safe-area-inset-bottom, 0px) - 12px)));
     padding: 10px 14px 14px;
   }
 
