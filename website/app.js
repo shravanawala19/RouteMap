@@ -2,6 +2,9 @@ import { initializeApp } from 'https://www.gstatic.com/firebasejs/11.9.1/firebas
 import {
   getAuth,
   GoogleAuthProvider,
+  setPersistence,
+  indexedDBLocalPersistence,
+  browserLocalPersistence,
   signInWithCredential,
   signInWithPopup,
   signOut,
@@ -35,6 +38,11 @@ const GOOGLE_WEB_CLIENT_ID =
 const app = initializeApp(FIREBASE_CONFIG);
 const auth = getAuth(app);
 const db = getFirestore(app);
+
+// Always keep the user signed in across tab closes, browser restarts, and PWAs.
+const authPersistenceReady = setPersistence(auth, indexedDBLocalPersistence).catch(
+  () => setPersistence(auth, browserLocalPersistence).catch(() => {})
+);
 
 // ---------- State ----------
 const state = {
@@ -160,8 +168,91 @@ function showToast(msg) {
   toastTimer = setTimeout(() => el.classList.add('hidden'), 3200);
 }
 
+// ---------- Background Wake Lock & Live Notification Center ----------
+let wakeLockSentinel = null;
+let lastNotifAt = 0;
+
+async function acquireWakeLock() {
+  if (!('wakeLock' in navigator)) return;
+  try {
+    if (!wakeLockSentinel) {
+      wakeLockSentinel = await navigator.wakeLock.request('screen');
+      wakeLockSentinel.addEventListener('release', () => {
+        wakeLockSentinel = null;
+      });
+    }
+  } catch (_) {}
+}
+
+async function releaseWakeLock() {
+  try {
+    if (wakeLockSentinel) {
+      await wakeLockSentinel.release();
+      wakeLockSentinel = null;
+    }
+  } catch (_) {}
+}
+
+async function ensureNotificationPermission() {
+  if (!('Notification' in window)) return false;
+  if (Notification.permission === 'granted') return true;
+  if (Notification.permission === 'denied') return false;
+  try {
+    const res = await Notification.requestPermission();
+    return res === 'granted';
+  } catch (_) {
+    return false;
+  }
+}
+
+async function updateLiveNotification(title, body, { force = false } = {}) {
+  if (!('Notification' in window) || Notification.permission !== 'granted') return;
+  const now = Date.now();
+  if (!force && now - lastNotifAt < 4000) return;
+  lastNotifAt = now;
+  const opts = {
+    body,
+    icon: '/icons/Icon-192.png',
+    badge: '/favicon.png',
+    tag: 'routemap-live-session',
+    renotify: false,
+    silent: true,
+    requireInteraction: true,
+  };
+  try {
+    if ('serviceWorker' in navigator) {
+      const reg = await navigator.serviceWorker.ready;
+      await reg.showNotification(title, opts);
+      return;
+    }
+    new Notification(title, opts);
+  } catch (_) {}
+}
+
+async function closeLiveNotification() {
+  try {
+    if ('serviceWorker' in navigator) {
+      const reg = await navigator.serviceWorker.ready;
+      const list = await reg.getNotifications({ tag: 'routemap-live-session' });
+      list.forEach((n) => n.close());
+    }
+  } catch (_) {}
+}
+
+document.addEventListener('visibilitychange', async () => {
+  if (document.visibilityState === 'visible') {
+    if (state.navigation || state.recording) {
+      acquireWakeLock();
+    }
+    if (auth.currentUser && !auth.currentUser.isAnonymous) {
+      auth.currentUser.getIdToken(false).catch(() => {});
+    }
+  }
+});
+
 // ---------- Google OAuth (PKCE on production, Popup on localhost) ----------
 async function startGoogleSignIn() {
+  await authPersistenceReady;
   const host = window.location.hostname;
   if (host === 'localhost' || host === '127.0.0.1') {
     const provider = new GoogleAuthProvider();
@@ -231,6 +322,7 @@ async function completePendingGoogleRedirect() {
   }
 
   try {
+    await authPersistenceReady;
     const resp = await fetch('/api/google-auth', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -481,6 +573,17 @@ function startRecording({ simulate = false } = {}) {
   document.getElementById('recorder-idle-ui').classList.add('hidden');
   document.getElementById('recorder-active-ui').classList.remove('hidden');
 
+  acquireWakeLock();
+  ensureNotificationPermission().then((ok) => {
+    if (ok) {
+      updateLiveNotification(
+        'RouteMap • Recording Shortcut',
+        'Capturing your GPS path in the background',
+        { force: true }
+      );
+    }
+  });
+
   state.recording.timerId = setInterval(() => {
     if (!state.recording) return;
     const sec = (Date.now() - state.recording.startedAt) / 1000;
@@ -517,8 +620,14 @@ function appendRecordedPoint(pt) {
   if (haversineMeters(last, pt) < 3) return;
   pts.push({ ...pt, ts: Date.now() });
   recLine.addLatLng([pt.lat, pt.lng]);
-  document.getElementById('rec-dist').textContent = formatDist(totalDistance(pts));
+  const d = totalDistance(pts);
+  document.getElementById('rec-dist').textContent = formatDist(d);
   document.getElementById('rec-pts').textContent = String(pts.length);
+  const elapsed = Math.round((Date.now() - state.recording.startedAt) / 1000);
+  updateLiveNotification(
+    'RouteMap • Recording Shortcut',
+    `${formatDist(d)} • ${formatDuration(elapsed)} • ${state.recording.waypoints.length} pins`
+  );
 }
 
 function dropPin() {
@@ -558,6 +667,8 @@ async function stopAndSaveRecording() {
 
   document.getElementById('recorder-active-ui').classList.add('hidden');
   document.getElementById('recorder-idle-ui').classList.remove('hidden');
+  releaseWakeLock();
+  closeLiveNotification();
 
   if (pts.length < 2) {
     showToast('Move a bit farther to save a shortcut.');
@@ -600,6 +711,8 @@ function cancelRecording() {
   recPinMarkers = [];
   document.getElementById('recorder-active-ui').classList.add('hidden');
   document.getElementById('recorder-idle-ui').classList.remove('hidden');
+  releaseWakeLock();
+  closeLiveNotification();
 }
 
 // ---------- Standard Destination Search (temporary, never saved) ----------
@@ -755,6 +868,16 @@ function startNavigation(route, { isTemporary = false } = {}) {
   document.getElementById('nav-active-ui').classList.remove('hidden');
 
   speakCue(`Starting navigation to ${route.name}`);
+  acquireWakeLock();
+  ensureNotificationPermission().then((ok) => {
+    if (ok) {
+      updateLiveNotification(
+        `RouteMap • ${route.name}`,
+        'Live turn-by-turn navigation active',
+        { force: true }
+      );
+    }
+  });
   updateNavigationProgress();
 }
 
@@ -824,6 +947,18 @@ function updateNavigationProgress() {
   document.getElementById('nav-rem-dist').textContent = formatDist(remDist);
   document.getElementById('nav-off-route').textContent = offRoute ? 'Off route' : 'On route';
   document.getElementById('nav-progress').textContent = `${pct}%`;
+
+  const notifTitle = arrived
+    ? `Arrived • ${route.name}`
+    : offRoute
+      ? `Off route (${Math.round(minDist)} m)`
+      : nextTurn
+        ? `${nextTurn.label} in ${formatDist(distToTurn)}`
+        : `Continue • ${route.name}`;
+  updateLiveNotification(
+    `RouteMap • ${notifTitle}`,
+    `${formatDist(remDist)} remaining • ${pct}%`
+  );
 }
 
 function stopNavigation() {
@@ -837,6 +972,8 @@ function stopNavigation() {
   document.querySelector('.map-top-bar').classList.remove('hidden');
   document.getElementById('nav-active-ui').classList.add('hidden');
   document.getElementById('recorder-idle-ui').classList.remove('hidden');
+  releaseWakeLock();
+  closeLiveNotification();
 }
 
 // ---------- Routes Library UI ----------
@@ -1531,6 +1668,7 @@ onAuthStateChanged(auth, (user) => {
 });
 
 (async function boot() {
+  await authPersistenceReady;
   startGpsWatch();
   startCompassWatch();
   watchSharedLinkIfPresent();

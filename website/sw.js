@@ -1,4 +1,4 @@
-const SHELL_CACHE = 'routemap-web-v16';
+const SHELL_CACHE = 'routemap-web-v17';
 const TILE_CACHE = 'routemap-tiles-v1';
 
 self.addEventListener('install', (event) => {
@@ -19,6 +19,18 @@ self.addEventListener('activate', (event) => {
           .map((k) => caches.delete(k))
       )
     ).then(() => self.clients.claim())
+  );
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clients) => {
+      for (const client of clients) {
+        if ('focus' in client) return client.focus();
+      }
+      if (self.clients.openWindow) return self.clients.openWindow('/');
+    })
   );
 });
 
