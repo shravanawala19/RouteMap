@@ -45,8 +45,10 @@ const state = {
   filterQuery: '',
   settings: loadSettings(),
   recording: null, // { points, waypoints, startedAt, timerId, simId }
-  navigation: null, // { route, lineLayer, activeStepIdx }
+  navigation: null, // { route, turns, announcedIdx, isTemporary }
   userPos: { lat: 18.5204, lng: 73.8567 },
+  userHeading: 0,
+  followUser: true,
   gpsWatchId: null,
   mapStyleIdx: 0,
   sessions: [],
@@ -114,6 +116,17 @@ function totalDistance(points) {
     d += haversineMeters(points[i - 1], points[i]);
   }
   return d;
+}
+
+function computeBearing(a, b) {
+  const lat1 = (a.lat * Math.PI) / 180;
+  const lat2 = (b.lat * Math.PI) / 180;
+  const dLng = ((b.lng - a.lng) * Math.PI) / 180;
+  const y = Math.sin(dLng) * Math.cos(lat2);
+  const x =
+    Math.cos(lat1) * Math.sin(lat2) -
+    Math.sin(lat1) * Math.cos(lat2) * Math.cos(dLng);
+  return ((Math.atan2(y, x) * 180) / Math.PI + 360) % 360;
 }
 
 function formatDist(m) {
@@ -320,18 +333,92 @@ document.getElementById('map-layer-btn').onclick = () => {
   showToast(`Map style: ${layerCfg.name}`);
 };
 
-const userMarker = L.circleMarker([state.userPos.lat, state.userPos.lng], {
-  radius: 8,
-  fillColor: '#0A84FF',
-  color: '#FFFFFF',
-  weight: 3,
-  fillOpacity: 1,
+function buildUserMarkerHtml() {
+  const deg = Math.round(state.userHeading || 0);
+  if (state.navigation) {
+    return `
+      <div class="gm-loc-wrap">
+        <div class="gm-loc-pulse"></div>
+        <div class="gm-nav-puck" style="transform: rotate(${deg}deg)">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="#0A84FF">
+            <path d="M12 2L4.5 20.29l.71.71L12 18l6.79 3 .71-.71z"/>
+          </svg>
+        </div>
+      </div>`;
+  }
+  return `
+    <div class="gm-loc-wrap">
+      <div class="gm-loc-pulse"></div>
+      <div class="gm-heading-cone" style="transform: rotate(${deg}deg)"></div>
+      <div class="gm-dot"></div>
+    </div>`;
+}
+
+let lastMarkerMode = null;
+const userMarker = L.marker([state.userPos.lat, state.userPos.lng], {
+  icon: L.divIcon({
+    className: '',
+    html: buildUserMarkerHtml(),
+    iconSize: [44, 44],
+    iconAnchor: [22, 22],
+  }),
+  zIndexOffset: 1000,
+  interactive: false,
 }).addTo(map);
+
+function refreshUserMarker() {
+  userMarker.setLatLng([state.userPos.lat, state.userPos.lng]);
+  const isNav = Boolean(state.navigation);
+  if (lastMarkerMode !== isNav) {
+    lastMarkerMode = isNav;
+    userMarker.setIcon(
+      L.divIcon({
+        className: '',
+        html: buildUserMarkerHtml(),
+        iconSize: [44, 44],
+        iconAnchor: [22, 22],
+      })
+    );
+  } else {
+    const el = userMarker.getElement();
+    if (el) {
+      const rotatable = el.querySelector('.gm-nav-puck, .gm-heading-cone');
+      if (rotatable) {
+        rotatable.style.transform = `rotate(${Math.round(state.userHeading || 0)}deg)`;
+      }
+    }
+  }
+}
+
+map.on('dragstart', () => {
+  state.followUser = false;
+  document.getElementById('recenter-btn').classList.remove('following');
+});
 
 let recLine = null;
 let recPinMarkers = [];
 let stdLine = null;
 let navLine = null;
+
+function startCompassWatch() {
+  if (!('DeviceOrientationEvent' in window)) return;
+  window.addEventListener(
+    'deviceorientation',
+    (ev) => {
+      let heading = null;
+      if (typeof ev.webkitCompassHeading === 'number') {
+        heading = ev.webkitCompassHeading;
+      } else if (typeof ev.alpha === 'number' && ev.absolute) {
+        heading = (360 - ev.alpha) % 360;
+      }
+      if (heading !== null && !Number.isNaN(heading)) {
+        state.userHeading = heading;
+        refreshUserMarker();
+      }
+    },
+    true
+  );
+}
 
 function startGpsWatch() {
   if (!('geolocation' in navigator)) {
@@ -340,9 +427,21 @@ function startGpsWatch() {
   }
   state.gpsWatchId = navigator.geolocation.watchPosition(
     (pos) => {
-      state.userPos = { lat: pos.coords.latitude, lng: pos.coords.longitude };
-      userMarker.setLatLng([state.userPos.lat, state.userPos.lng]);
-      document.getElementById('gps-status-text').textContent = 'GPS live';
+      const nextPos = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+      const moved = haversineMeters(state.userPos, nextPos);
+      if (typeof pos.coords.heading === 'number' && !Number.isNaN(pos.coords.heading) && (pos.coords.speed || 0) > 0.4) {
+        state.userHeading = pos.coords.heading;
+      } else if (moved >= 2) {
+        state.userHeading = computeBearing(state.userPos, nextPos);
+      }
+      state.userPos = nextPos;
+      refreshUserMarker();
+      document.getElementById('gps-status-text').textContent = 'Location live';
+
+      if (state.followUser) {
+        const targetZoom = state.navigation ? Math.max(map.getZoom(), 17) : map.getZoom();
+        map.setView([state.userPos.lat, state.userPos.lng], targetZoom, { animate: true });
+      }
       if (state.recording && !state.recording.simId) {
         appendRecordedPoint(state.userPos);
       }
@@ -354,7 +453,7 @@ function startGpsWatch() {
     () => {
       document.getElementById('gps-status-text').textContent = 'Location off';
     },
-    { enableHighAccuracy: true, maximumAge: 3000, timeout: 10000 }
+    { enableHighAccuracy: true, maximumAge: 2000, timeout: 10000 }
   );
 }
 
@@ -400,9 +499,12 @@ function startRecording({ simulate = false } = {}) {
         lng: last.lng + (step >= 6 ? 0.00022 : 0.00005),
         ts: Date.now(),
       };
+      state.userHeading = computeBearing(state.userPos, next);
       state.userPos = { lat: next.lat, lng: next.lng };
-      userMarker.setLatLng([next.lat, next.lng]);
-      map.panTo([next.lat, next.lng]);
+      refreshUserMarker();
+      if (state.followUser) {
+        map.panTo([next.lat, next.lng]);
+      }
       appendRecordedPoint(next);
     }, 900);
   }
@@ -548,7 +650,8 @@ document.getElementById('dest-clear-btn').onclick = () => {
 
 async function startStandardRoute(lat, lng, label) {
   searchResultsEl.classList.add('hidden');
-  destInput.value = label.split(',')[0];
+  const shortName = label.split(',')[0];
+  destInput.value = shortName;
   try {
     const url = `https://router.project-osrm.org/route/v1/driving/${state.userPos.lng},${state.userPos.lat};${lng},${lat}?overview=full&geometries=geojson`;
     const resp = await fetch(url);
@@ -558,36 +661,106 @@ async function startStandardRoute(lat, lng, label) {
       showToast('No road route found.');
       return;
     }
-    const latlngs = coords.map(([lo, la]) => [la, lo]);
+    const pts = coords.map(([lo, la]) => ({ lat: la, lng: lo }));
     if (stdLine) map.removeLayer(stdLine);
-    stdLine = L.polyline(latlngs, { color: '#0A84FF', weight: 5, dashArray: '8 8' }).addTo(map);
-    map.fitBounds(stdLine.getBounds(), { padding: [60, 140] });
-    showToast('Showing temporary road route (not saved)');
+    stdLine = null;
+    startNavigation(
+      {
+        id: 'temp-road-route',
+        name: shortName,
+        points: pts,
+        waypoints: [],
+      },
+      { isTemporary: true }
+    );
+    showToast(`Navigating to ${shortName} (not saved)`);
   } catch (_) {
     showToast('Could not fetch road route.');
   }
 }
 
-// ---------- Turn-by-Turn Saved Route Navigation ----------
-function startNavigation(route) {
+// ---------- Turn-by-Turn Google Maps-Style Navigation ----------
+function computeRouteTurns(pts) {
+  const turns = [];
+  if (!pts || pts.length < 3) return turns;
+  for (let i = 1; i < pts.length - 1; i++) {
+    const b1 = computeBearing(pts[i - 1], pts[i]);
+    const b2 = computeBearing(pts[i], pts[i + 1]);
+    let delta = ((b2 - b1 + 540) % 360) - 180;
+    if (Math.abs(delta) >= 28) {
+      let type = 'straight';
+      let label = 'Continue straight';
+      if (delta > 125 || delta < -125) {
+        type = 'uturn';
+        label = 'Make a U-turn';
+      } else if (delta >= 50) {
+        type = 'right';
+        label = 'Turn right';
+      } else if (delta >= 28) {
+        type = 'slight-right';
+        label = 'Keep right';
+      } else if (delta <= -50) {
+        type = 'left';
+        label = 'Turn left';
+      } else if (delta <= -28) {
+        type = 'slight-left';
+        label = 'Keep left';
+      }
+      turns.push({ index: i, type, label });
+    }
+  }
+  return turns;
+}
+
+function setTurnArrowSvg(type) {
+  const svg = document.getElementById('nav-turn-svg');
+  if (!svg) return;
+  const paths = {
+    straight: '<line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/>',
+    left: '<polyline points="9 14 4 9 9 4"/><path d="M20 20v-7a4 4 0 0 0-4-4H4"/>',
+    right: '<polyline points="15 14 20 9 15 4"/><path d="M4 20v-7a4 4 0 0 1 4-4h12"/>',
+    'slight-left': '<polyline points="7 12 7 5 14 5"/><line x1="17" y1="19" x2="7" y2="5"/>',
+    'slight-right': '<polyline points="10 5 17 5 17 12"/><line x1="7" y1="19" x2="17" y2="5"/>',
+    uturn: '<path d="M9 14l-4-4 4-4"/><path d="M5 10h8a4 4 0 0 1 0 8h-1"/>',
+    arrive: '<polyline points="20 6 9 17 4 12"/>',
+  };
+  svg.innerHTML = paths[type] || paths.straight;
+}
+
+function startNavigation(route, { isTemporary = false } = {}) {
   switchTab('record');
   if (navLine) map.removeLayer(navLine);
   const latlngs = route.points.map((p) => [p.lat, p.lng]);
-  navLine = L.polyline(latlngs, { color: '#FF5E2B', weight: 6 }).addTo(map);
-  map.fitBounds(navLine.getBounds(), { padding: [60, 160] });
-  state.navigation = { route, announcedLast: -1 };
+  navLine = L.polyline(latlngs, {
+    color: isTemporary ? '#0A84FF' : '#FF5E2B',
+    weight: 7,
+    opacity: 0.92,
+  }).addTo(map);
 
+  state.navigation = {
+    route,
+    turns: computeRouteTurns(route.points),
+    announcedIdx: -1,
+    isTemporary,
+  };
+  state.followUser = true;
+  document.getElementById('recenter-btn').classList.add('following');
+  refreshUserMarker();
+  map.setView([state.userPos.lat, state.userPos.lng], 17, { animate: true });
+
+  document.querySelector('.map-top-bar').classList.add('hidden');
+  document.getElementById('nav-top-banner').classList.remove('hidden');
   document.getElementById('recorder-idle-ui').classList.add('hidden');
   document.getElementById('recorder-active-ui').classList.add('hidden');
   document.getElementById('nav-active-ui').classList.remove('hidden');
 
-  speakCue(`Starting ${route.name}`);
+  speakCue(`Starting navigation to ${route.name}`);
   updateNavigationProgress();
 }
 
 function updateNavigationProgress() {
   if (!state.navigation) return;
-  const { route } = state.navigation;
+  const { route, turns } = state.navigation;
   const pts = route.points;
   let minDist = Infinity;
   let closestIdx = 0;
@@ -601,12 +774,52 @@ function updateNavigationProgress() {
   const remDist = totalDistance(pts.slice(closestIdx));
   const pct = Math.round(((closestIdx + 1) / pts.length) * 100);
   const offRoute = minDist > state.settings.offRouteThresholdMeters;
+  const arrived = closestIdx >= pts.length - 1 && minDist <= 20;
 
-  document.getElementById('nav-cue-title').textContent = offRoute
-    ? `Off route (${Math.round(minDist)} m)`
-    : closestIdx >= pts.length - 1
-      ? 'Arrived at destination'
-      : `Follow ${route.name}`;
+  if (closestIdx + 1 < pts.length && !state.userHeading) {
+    state.userHeading = computeBearing(pts[closestIdx], pts[closestIdx + 1]);
+    refreshUserMarker();
+  }
+
+  const nextTurn = turns.find((t) => t.index > closestIdx);
+  const distToTurn = nextTurn
+    ? totalDistance(pts.slice(closestIdx, nextTurn.index + 1))
+    : remDist;
+
+  const badgeEl = document.getElementById('nav-turn-badge');
+  badgeEl.classList.remove('offroute', 'arrive');
+
+  if (arrived) {
+    badgeEl.classList.add('arrive');
+    setTurnArrowSvg('arrive');
+    document.getElementById('nav-banner-dist').textContent = 'Arrived';
+    document.getElementById('nav-banner-inst').textContent = route.name;
+  } else if (offRoute) {
+    badgeEl.classList.add('offroute');
+    setTurnArrowSvg('uturn');
+    document.getElementById('nav-banner-dist').textContent = `${Math.round(minDist)} m off route`;
+    document.getElementById('nav-banner-inst').textContent = 'Head back toward the route line';
+  } else if (nextTurn) {
+    setTurnArrowSvg(nextTurn.type);
+    document.getElementById('nav-banner-dist').textContent = `In ${formatDist(distToTurn)}`;
+    document.getElementById('nav-banner-inst').textContent = nextTurn.label;
+    if (distToTurn <= 35 && state.navigation.announcedIdx !== nextTurn.index) {
+      state.navigation.announcedIdx = nextTurn.index;
+      speakCue(`${nextTurn.label} in ${Math.round(distToTurn)} meters`);
+    }
+  } else {
+    setTurnArrowSvg('straight');
+    document.getElementById('nav-banner-dist').textContent = formatDist(remDist);
+    document.getElementById('nav-banner-inst').textContent = `Continue to ${route.name}`;
+  }
+
+  document.getElementById('nav-cue-title').textContent = arrived
+    ? 'Arrived at destination'
+    : offRoute
+      ? `Off route (${Math.round(minDist)} m)`
+      : nextTurn
+        ? `${nextTurn.label} in ${formatDist(distToTurn)}`
+        : `Follow ${route.name}`;
   document.getElementById('nav-cue-sub').textContent = `${pts.length - closestIdx - 1} segments left`;
   document.getElementById('nav-rem-dist').textContent = formatDist(remDist);
   document.getElementById('nav-off-route').textContent = offRoute ? 'Off route' : 'On route';
@@ -619,6 +832,9 @@ function stopNavigation() {
     map.removeLayer(navLine);
     navLine = null;
   }
+  refreshUserMarker();
+  document.getElementById('nav-top-banner').classList.add('hidden');
+  document.querySelector('.map-top-bar').classList.remove('hidden');
   document.getElementById('nav-active-ui').classList.add('hidden');
   document.getElementById('recorder-idle-ui').classList.remove('hidden');
 }
@@ -1191,7 +1407,9 @@ document.querySelectorAll('.tab-item').forEach((btn) => {
 });
 
 document.getElementById('recenter-btn').onclick = () => {
-  map.setView([state.userPos.lat, state.userPos.lng], 17);
+  state.followUser = true;
+  document.getElementById('recenter-btn').classList.add('following');
+  map.setView([state.userPos.lat, state.userPos.lng], 17, { animate: true });
 };
 document.getElementById('start-rec-btn').onclick = () => startRecording({ simulate: false });
 document.getElementById('sim-rec-btn').onclick = () => startRecording({ simulate: true });
@@ -1314,6 +1532,7 @@ onAuthStateChanged(auth, (user) => {
 
 (async function boot() {
   startGpsWatch();
+  startCompassWatch();
   watchSharedLinkIfPresent();
   refreshTileCacheCount();
   renderAccountCard();

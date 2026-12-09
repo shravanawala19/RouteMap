@@ -952,6 +952,132 @@ button, label.btn-chip {
   color: var(--orange);
 }
 
+/* Google Maps-style Live Location Dot & Directional Arrow Puck */
+.gm-loc-wrap {
+  position: relative;
+  width: 44px;
+  height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.gm-loc-pulse {
+  position: absolute;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  background: rgba(10, 132, 255, 0.22);
+  animation: gmPulse 2s ease-out infinite;
+}
+
+@keyframes gmPulse {
+  0% { transform: scale(0.75); opacity: 0.9; }
+  100% { transform: scale(1.45); opacity: 0; }
+}
+
+.gm-heading-cone {
+  position: absolute;
+  width: 44px;
+  height: 44px;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  transition: transform 0.25s linear;
+  pointer-events: none;
+}
+
+.gm-heading-cone::before {
+  content: "";
+  width: 0;
+  height: 0;
+  margin-top: -4px;
+  border-left: 11px solid transparent;
+  border-right: 11px solid transparent;
+  border-top: 18px solid rgba(10, 132, 255, 0.35);
+}
+
+.gm-dot {
+  position: relative;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #0a84ff;
+  border: 3px solid #ffffff;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
+  z-index: 2;
+}
+
+.gm-nav-puck {
+  position: relative;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  background: #ffffff;
+  border: 2px solid rgba(10, 132, 255, 0.35);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.5);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 0.22s linear;
+}
+
+/* Google Maps-style Top Turn Banner during Active Navigation */
+.nav-top-banner {
+  position: absolute;
+  top: max(12px, env(safe-area-inset-top));
+  left: 14px;
+  right: 14px;
+  max-width: 520px;
+  margin: 0 auto;
+  z-index: 540;
+  border-radius: 20px;
+  padding: 12px 16px;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  background: rgba(20, 22, 26, 0.94);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45);
+}
+
+.nav-turn-badge {
+  width: 46px;
+  height: 46px;
+  border-radius: 14px;
+  background: var(--blue);
+  color: #fff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.nav-turn-badge.offroute {
+  background: var(--danger);
+}
+
+.nav-turn-badge.arrive {
+  background: var(--green);
+}
+
+.nav-banner-dist {
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: -0.4px;
+  color: #fff;
+}
+
+.nav-banner-inst {
+  font-size: 13.5px;
+  color: var(--text-2);
+  margin-top: 2px;
+}
+
+.ctrl-icon-btn.following {
+  background: rgba(10, 132, 255, 0.2);
+}
+
 .row-left {
   display: flex;
   align-items: center;
