@@ -56,6 +56,10 @@ const state = {
   navigation: null, // { route, turns, announcedIdx, isTemporary }
   userPos: { lat: 18.5204, lng: 73.8567 },
   userHeading: 0,
+  hasGpsFix: false,
+  gpsAccuracy: null,
+  lastGpsAt: 0,
+  lastPanAt: 0,
   followUser: true,
   gpsWatchId: null,
   mapStyleIdx: 0,
@@ -519,20 +523,63 @@ function startGpsWatch() {
   }
   state.gpsWatchId = navigator.geolocation.watchPosition(
     (pos) => {
-      const nextPos = { lat: pos.coords.latitude, lng: pos.coords.longitude };
-      const moved = haversineMeters(state.userPos, nextPos);
-      if (typeof pos.coords.heading === 'number' && !Number.isNaN(pos.coords.heading) && (pos.coords.speed || 0) > 0.4) {
+      const now = Date.now();
+      const rawPos = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+      const accuracy = typeof pos.coords.accuracy === 'number' && !Number.isNaN(pos.coords.accuracy)
+        ? pos.coords.accuracy
+        : 15;
+
+      // Reject wild cell-tower / multipath jumps once we already have a GPS fix
+      if (state.hasGpsFix && accuracy > 45) return;
+      if (!state.hasGpsFix && accuracy > 250) return;
+
+      const rawMoved = state.hasGpsFix ? haversineMeters(state.userPos, rawPos) : 0;
+      const dtSec = state.lastGpsAt ? Math.max(0.2, (now - state.lastGpsAt) / 1000) : 1;
+
+      // Reject impossible teleport spikes (> 45 m/s ≈ 162 km/h)
+      if (state.hasGpsFix && rawMoved > 45 && rawMoved / dtSec > 45) return;
+
+      let nextPos = rawPos;
+      if (state.hasGpsFix) {
+        const speed = typeof pos.coords.speed === 'number' && !Number.isNaN(pos.coords.speed) ? pos.coords.speed : 0;
+        const stationaryThreshold = Math.max(1.8, Math.min(6, accuracy * 0.2));
+        if (rawMoved < stationaryThreshold && speed < 0.5) {
+          // Suppress stationary GPS jitter; still refresh status & live timer
+          state.lastGpsAt = now;
+          state.gpsAccuracy = accuracy;
+          document.getElementById('gps-status-text').textContent = 'Location live';
+          return;
+        }
+        const alpha = accuracy <= 10 ? 1.0 : accuracy <= 25 ? 0.55 : 0.35;
+        nextPos = {
+          lat: state.userPos.lat + (rawPos.lat - state.userPos.lat) * alpha,
+          lng: state.userPos.lng + (rawPos.lng - state.userPos.lng) * alpha,
+        };
+      }
+
+      const moved = state.hasGpsFix ? haversineMeters(state.userPos, nextPos) : 0;
+      if (typeof pos.coords.heading === 'number' && !Number.isNaN(pos.coords.heading) && (pos.coords.speed || 0) > 0.6) {
         state.userHeading = pos.coords.heading;
-      } else if (moved >= 2) {
+      } else if (state.hasGpsFix && moved >= 3) {
         state.userHeading = computeBearing(state.userPos, nextPos);
       }
+
+      const isFirstFix = !state.hasGpsFix;
+      state.hasGpsFix = true;
+      state.gpsAccuracy = accuracy;
+      state.lastGpsAt = now;
       state.userPos = nextPos;
       refreshUserMarker();
       document.getElementById('gps-status-text').textContent = 'Location live';
 
-      if (state.followUser) {
+      if (state.followUser && (isFirstFix || (moved >= 1.5 && now - state.lastPanAt >= 800))) {
+        state.lastPanAt = now;
         const targetZoom = state.navigation ? Math.max(map.getZoom(), 17) : map.getZoom();
-        map.setView([state.userPos.lat, state.userPos.lng], targetZoom, { animate: true });
+        if (map.getZoom() !== targetZoom || isFirstFix) {
+          map.setView([state.userPos.lat, state.userPos.lng], targetZoom, { animate: !isFirstFix });
+        } else {
+          map.panTo([state.userPos.lat, state.userPos.lng], { animate: true, duration: 0.45 });
+        }
       }
       if (state.recording && !state.recording.simId) {
         appendRecordedPoint(state.userPos);
@@ -617,7 +664,8 @@ function appendRecordedPoint(pt) {
   if (!state.recording) return;
   const pts = state.recording.points;
   const last = pts[pts.length - 1];
-  if (haversineMeters(last, pt) < 3) return;
+  const minStep = Math.max(5, Math.min(12, (state.gpsAccuracy || 10) * 0.4));
+  if (last && haversineMeters(last, pt) < minStep) return;
   pts.push({ ...pt, ts: Date.now() });
   recLine.addLatLng([pt.lat, pt.lng]);
   const d = totalDistance(pts);
