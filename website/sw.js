@@ -1,4 +1,4 @@
-const SHELL_CACHE = 'routemap-web-v17';
+const SHELL_CACHE = 'routemap-web-v18';
 const TILE_CACHE = 'routemap-tiles-v1';
 
 self.addEventListener('install', (event) => {
@@ -63,7 +63,7 @@ self.addEventListener('fetch', (event) => {
     event.respondWith(
       caches.open(SHELL_CACHE).then(async (cache) => {
         try {
-          const resp = await fetch(event.request);
+          const resp = await fetch(event.request, { cache: 'no-cache' });
           if (resp.ok) cache.put(event.request, resp.clone());
           return resp;
         } catch (_) {
