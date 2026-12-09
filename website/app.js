@@ -743,7 +743,7 @@ function startRecording({ simulate = false } = {}) {
         lng: last.lng + (step >= 6 ? 0.00022 : 0.00005),
         ts: Date.now(),
       };
-      state.userHeading = computeBearing(state.userPos, next);
+      updateUserHeading(computeBearing(state.userPos, next), false);
       state.userPos = { lat: next.lat, lng: next.lng };
       refreshUserMarker();
       if (state.followUser) {
@@ -1042,7 +1042,7 @@ function updateNavigationProgress() {
   const arrived = closestIdx >= pts.length - 1 && minDist <= 20;
 
   if (closestIdx + 1 < pts.length && !state.userHeading) {
-    state.userHeading = computeBearing(pts[closestIdx], pts[closestIdx + 1]);
+    updateUserHeading(computeBearing(pts[closestIdx], pts[closestIdx + 1]), false);
     refreshUserMarker();
   }
 
