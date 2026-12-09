@@ -1283,6 +1283,7 @@ function stopNavigation() {
   document.querySelector('.map-top-bar').classList.remove('hidden');
   document.getElementById('nav-active-ui').classList.add('hidden');
   document.getElementById('recorder-idle-ui').classList.remove('hidden');
+  document.getElementById('record-sheet')?.classList.remove('collapsed');
   releaseWakeLock();
   closeLiveNotification();
 }
@@ -2215,6 +2216,46 @@ document.getElementById('recenter-btn').onclick = () => {
   document.getElementById('recenter-btn').classList.add('following');
   map.setView([state.userPos.lat, state.userPos.lng], 17, { animate: true });
 };
+const recordSheetEl = document.getElementById('record-sheet');
+const sheetToggleBtn = document.getElementById('sheet-toggle-btn');
+if (recordSheetEl && sheetToggleBtn) {
+  sheetToggleBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    recordSheetEl.classList.toggle('collapsed');
+  });
+
+  recordSheetEl.addEventListener('click', (e) => {
+    if (recordSheetEl.classList.contains('collapsed') && !e.target.closest('button')) {
+      recordSheetEl.classList.remove('collapsed');
+    }
+  });
+
+  let recTouchStartY = null;
+  recordSheetEl.addEventListener('touchstart', (e) => {
+    recTouchStartY = e.touches[0].clientY;
+  }, { passive: true });
+  recordSheetEl.addEventListener('touchmove', (e) => {
+    if (recTouchStartY === null) return;
+    const dy = e.touches[0].clientY - recTouchStartY;
+    if (dy > 0 && !recordSheetEl.classList.contains('collapsed')) {
+      recordSheetEl.style.transform = `translateY(${Math.min(dy * 0.45, 36)}px)`;
+    } else if (dy < 0 && recordSheetEl.classList.contains('collapsed')) {
+      recordSheetEl.style.transform = `translateY(${Math.max(dy * 0.45, -24)}px)`;
+    }
+  }, { passive: true });
+  recordSheetEl.addEventListener('touchend', (e) => {
+    if (recTouchStartY === null) return;
+    const dy = e.changedTouches[0].clientY - recTouchStartY;
+    recTouchStartY = null;
+    recordSheetEl.style.transform = '';
+    if (dy > 32) {
+      recordSheetEl.classList.add('collapsed');
+    } else if (dy < -28) {
+      recordSheetEl.classList.remove('collapsed');
+    }
+  });
+}
+
 document.getElementById('start-rec-btn').onclick = () => startRecording({ simulate: false });
 document.getElementById('sim-rec-btn').onclick = () => startRecording({ simulate: true });
 document.getElementById('add-pin-btn').onclick = dropPin;
