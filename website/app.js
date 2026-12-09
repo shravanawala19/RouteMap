@@ -68,6 +68,7 @@ const state = {
   mapStyleIdx: 0,
   sessions: [],
   sessionsUnsub: null,
+  routesUnsub: null,
   shareLinkUnsub: null,
   activeShareToken: null,
   peerMarkers: new Map(),
@@ -358,44 +359,107 @@ async function completePendingGoogleRedirect() {
 }
 
 // ---------- Cloud Firestore Sync (same schema as Flutter app) ----------
-async function syncWithCloud() {
+function sanitizeRouteForCloud(route, uid) {
+  return JSON.parse(
+    JSON.stringify({
+      ...route,
+      isCloudBackedUp: true,
+      ownerId: uid,
+    })
+  );
+}
+
+async function syncWithCloud({ uploadAllLocal = false } = {}) {
   if (!state.user || state.user.isAnonymous) {
     showToast('Sign in with Google to sync routes across devices.');
     return;
   }
   try {
-    const colRef = collection(db, 'users', state.user.uid, 'routes');
+    const uid = state.user.uid;
+    const colRef = collection(db, 'users', uid, 'routes');
     const snap = await getDocs(colRef);
-    const byId = new Map(state.routes.map((r) => [r.id, r]));
+    const byId = new Map();
+    for (const r of state.routes) {
+      byId.set(r.id, r);
+    }
+    const cloudIds = new Set();
     snap.forEach((d) => {
       const data = d.data();
-      if (data && data.id) {
-        byId.set(data.id, { ...data, isCloudBackedUp: true });
+      const rid = (data && data.id) || d.id;
+      if (data && rid) {
+        cloudIds.add(rid);
+        byId.set(rid, { ...data, id: rid, isCloudBackedUp: true });
       }
     });
+
+    let uploadedCount = 0;
     for (const r of state.routes) {
-      if (r.isCloudBackedUp) {
-        await setDoc(doc(colRef, r.id), { ...r, ownerId: state.user.uid });
+      const shouldUpload = uploadAllLocal || r.isCloudBackedUp || !cloudIds.has(r.id);
+      if (shouldUpload && !cloudIds.has(r.id)) {
+        const clean = sanitizeRouteForCloud(r, uid);
+        await setDoc(doc(colRef, clean.id), clean);
+        byId.set(clean.id, clean);
+        uploadedCount++;
+      } else if (uploadAllLocal && !r.isCloudBackedUp) {
+        const clean = sanitizeRouteForCloud(r, uid);
+        await setDoc(doc(colRef, clean.id), clean);
+        byId.set(clean.id, clean);
+        uploadedCount++;
       }
     }
+
     state.routes = Array.from(byId.values()).sort(
       (a, b) => new Date(b.createdAt) - new Date(a.createdAt)
     );
     saveLocalRoutes();
     renderRoutes();
-    showToast(`Synced ${state.routes.length} routes`);
+    showToast(
+      uploadedCount > 0
+        ? `Synced ${state.routes.length} routes (${uploadedCount} uploaded)`
+        : `Synced ${state.routes.length} routes`
+    );
   } catch (e) {
     showToast(`Cloud sync offline: ${e.message}`);
   }
 }
 
+function subscribeCloudRoutes() {
+  if (state.routesUnsub) {
+    state.routesUnsub();
+    state.routesUnsub = null;
+  }
+  if (!state.user || state.user.isAnonymous) return;
+  const colRef = collection(db, 'users', state.user.uid, 'routes');
+  state.routesUnsub = onSnapshot(
+    colRef,
+    (snap) => {
+      const byId = new Map(state.routes.map((r) => [r.id, r]));
+      let changed = false;
+      snap.forEach((d) => {
+        const data = d.data();
+        const rid = (data && data.id) || d.id;
+        if (data && rid && !byId.has(rid)) {
+          byId.set(rid, { ...data, id: rid, isCloudBackedUp: true });
+          changed = true;
+        }
+      });
+      if (changed) {
+        state.routes = Array.from(byId.values()).sort(
+          (a, b) => new Date(b.createdAt) - new Date(a.createdAt)
+        );
+        saveLocalRoutes();
+        renderRoutes();
+      }
+    },
+    () => {}
+  );
+}
+
 async function uploadRouteToCloud(route) {
   if (!state.user || state.user.isAnonymous) return false;
   try {
-    await setDoc(doc(db, 'users', state.user.uid, 'routes', route.id), {
-      ...route,
-      ownerId: state.user.uid,
-    });
+    const clean = sanitizeRouteForCloud(route, state.user.uid);
+    await setDoc(doc(db, 'users', state.user.uid, 'routes', clean.id), clean);
     return true;
   } catch (_) {
     return false;
@@ -1919,7 +1983,7 @@ function renderAccountCard() {
       </div>
     `;
     document.getElementById('settings-uname-btn').onclick = promptSetUsername;
-    document.getElementById('settings-sync-btn').onclick = syncWithCloud;
+    document.getElementById('settings-sync-btn').onclick = () => syncWithCloud({ uploadAllLocal: true });
     document.getElementById('settings-signout-btn').onclick = async () => {
       await signOut(auth);
       state.username = null;
@@ -1977,7 +2041,7 @@ document.getElementById('add-pin-btn').onclick = dropPin;
 document.getElementById('stop-save-btn').onclick = stopAndSaveRecording;
 document.getElementById('cancel-rec-btn').onclick = cancelRecording;
 document.getElementById('nav-stop-btn').onclick = stopNavigation;
-document.getElementById('sync-routes-btn').onclick = syncWithCloud;
+document.getElementById('sync-routes-btn').onclick = () => syncWithCloud({ uploadAllLocal: true });
 
 document.getElementById('routes-filter-input').addEventListener('input', (e) => {
   state.filterQuery = e.target.value;
@@ -2086,7 +2150,11 @@ onAuthStateChanged(auth, (user) => {
   subscribeLiveSessions();
   if (user && !user.isAnonymous) {
     loadMyUsername();
+    subscribeCloudRoutes();
     syncWithCloud();
+  } else if (state.routesUnsub) {
+    state.routesUnsub();
+    state.routesUnsub = null;
   }
 });
 
