@@ -479,6 +479,24 @@ const userMarker = L.marker([state.userPos.lat, state.userPos.lng], {
   interactive: false,
 }).addTo(map);
 
+function formatCardinal(deg) {
+  const dirs = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+  const normalized = ((deg % 360) + 360) % 360;
+  return dirs[Math.round(normalized / 45) % 8];
+}
+
+function refreshCompassWidget() {
+  const dial = document.getElementById('compass-dial');
+  const readout = document.getElementById('compass-readout');
+  const heading = Math.round(state.userHeading || 0) % 360;
+  if (dial) {
+    dial.style.transform = `rotate(${-Math.round(state.renderHeading || 0)}deg)`;
+  }
+  if (readout) {
+    readout.textContent = `${heading}° ${formatCardinal(heading)}`;
+  }
+}
+
 function refreshUserMarker() {
   userMarker.setLatLng([state.userPos.lat, state.userPos.lng]);
   const isNav = Boolean(state.navigation);
@@ -501,6 +519,7 @@ function refreshUserMarker() {
       }
     }
   }
+  refreshCompassWidget();
 }
 
 map.on('dragstart', () => {
@@ -568,6 +587,25 @@ function startCompassWatch() {
 
   attachCompassListeners();
 }
+
+document.getElementById('compass-btn')?.addEventListener('click', async () => {
+  if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function' && !state.compassListening) {
+    try {
+      const res = await DeviceOrientationEvent.requestPermission();
+      if (res === 'granted') {
+        attachCompassListeners();
+        showToast('Compass enabled');
+        return;
+      }
+      showToast('Compass permission denied in Safari');
+      return;
+    } catch {
+      // Fall through to heading readout
+    }
+  }
+  const heading = Math.round(state.userHeading || 0) % 360;
+  showToast(`Heading: ${heading}° ${formatCardinal(heading)}`);
+});
 
 function startGpsWatch() {
   if (!('geolocation' in navigator)) {
