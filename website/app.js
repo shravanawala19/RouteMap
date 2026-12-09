@@ -903,27 +903,95 @@ document.getElementById('dest-clear-btn').onclick = () => {
   }
 };
 
+async function fetchOsrmRoute(from, to) {
+  if (haversineMeters(from, to) < 25) {
+    return [
+      { lat: from.lat, lng: from.lng },
+      { lat: to.lat, lng: to.lng },
+    ];
+  }
+  const url = `https://router.project-osrm.org/route/v1/driving/${from.lng},${from.lat};${to.lng},${to.lat}?overview=full&geometries=geojson`;
+  const resp = await fetch(url);
+  if (!resp.ok) return null;
+  const data = await resp.json();
+  const coords = data.routes?.[0]?.geometry?.coordinates;
+  if (!coords || !coords.length) return null;
+  return coords.map(([lo, la]) => ({ lat: la, lng: lo }));
+}
+
+function findBestHybridShortcut(origin, dest, directDist) {
+  let best = null;
+  const maxAllowed = Math.max(directDist * 1.4, directDist + 1200);
+  for (const route of state.routes || []) {
+    if (!route.points || route.points.length < 2) continue;
+    const scLen = totalDistance(route.points);
+    if (scLen < 20) continue;
+
+    const candidates = [route.points, [...route.points].reverse()];
+    for (const pts of candidates) {
+      const b = pts[0];
+      const c = pts[pts.length - 1];
+      const proxyTotal = haversineMeters(origin, b) + scLen + haversineMeters(c, dest);
+      if (proxyTotal <= maxAllowed && (!best || proxyTotal < best.proxyTotal)) {
+        best = { route, pts, b, c, scLen, proxyTotal };
+      }
+    }
+  }
+  return best;
+}
+
 async function startStandardRoute(lat, lng, label) {
   searchResultsEl.classList.add('hidden');
   const shortName = label.split(',')[0];
   destInput.value = shortName;
+  const origin = { lat: state.userPos.lat, lng: state.userPos.lng };
+  const dest = { lat, lng };
   try {
-    const url = `https://router.project-osrm.org/route/v1/driving/${state.userPos.lng},${state.userPos.lat};${lng},${lat}?overview=full&geometries=geojson`;
-    const resp = await fetch(url);
-    const data = await resp.json();
-    const coords = data.routes?.[0]?.geometry?.coordinates;
-    if (!coords) {
+    const directPts = await fetchOsrmRoute(origin, dest);
+    if (!directPts) {
       showToast('No road route found.');
       return;
     }
-    const pts = coords.map(([lo, la]) => ({ lat: la, lng: lo }));
     if (stdLine) map.removeLayer(stdLine);
     stdLine = null;
+
+    const directDist = totalDistance(directPts);
+    const best = findBestHybridShortcut(origin, dest, directDist);
+    if (best) {
+      const [segAB, segCD] = await Promise.all([
+        fetchOsrmRoute(origin, best.b),
+        fetchOsrmRoute(best.c, dest),
+      ]);
+      if (segAB && segCD) {
+        const hybridDist = totalDistance(segAB) + best.scLen + totalDistance(segCD);
+        if (hybridDist <= Math.max(directDist * 1.45, directDist + 1500)) {
+          const segments = [
+            { kind: 'road', label: 'Road to shortcut', points: segAB },
+            { kind: 'shortcut', label: best.route.name, points: best.pts },
+            { kind: 'road', label: `Road to ${shortName}`, points: segCD },
+          ];
+          const combinedPts = [...segAB, ...best.pts, ...segCD];
+          startNavigation(
+            {
+              id: 'temp-hybrid-route',
+              name: shortName,
+              points: combinedPts,
+              waypoints: best.route.waypoints || [],
+              segments,
+            },
+            { isTemporary: true }
+          );
+          showToast(`Navigating via "${best.route.name}" shortcut`);
+          return;
+        }
+      }
+    }
+
     startNavigation(
       {
         id: 'temp-road-route',
         name: shortName,
-        points: pts,
+        points: directPts,
         waypoints: [],
       },
       { isTemporary: true }
@@ -985,12 +1053,48 @@ function setTurnArrowSvg(type) {
 function startNavigation(route, { isTemporary = false } = {}) {
   switchTab('record');
   if (navLine) map.removeLayer(navLine);
-  const latlngs = route.points.map((p) => [p.lat, p.lng]);
-  navLine = L.polyline(latlngs, {
-    color: isTemporary ? '#0A84FF' : '#FF5E2B',
-    weight: 7,
-    opacity: 0.92,
-  }).addTo(map);
+
+  if (Array.isArray(route.segments) && route.segments.length) {
+    const group = L.layerGroup();
+    for (const seg of route.segments) {
+      if (!seg.points || seg.points.length < 2) continue;
+      const isShortcut = seg.kind === 'shortcut';
+      L.polyline(
+        seg.points.map((p) => [p.lat, p.lng]),
+        {
+          color: isShortcut ? '#FF5E2B' : '#0A84FF',
+          weight: isShortcut ? 8 : 7,
+          opacity: isShortcut ? 0.96 : 0.9,
+        }
+      ).addTo(group);
+      if (isShortcut) {
+        const startPt = seg.points[0];
+        const endPt = seg.points[seg.points.length - 1];
+        L.circleMarker([startPt.lat, startPt.lng], {
+          radius: 6,
+          color: '#FFFFFF',
+          weight: 2,
+          fillColor: '#FF5E2B',
+          fillOpacity: 1,
+        }).addTo(group);
+        L.circleMarker([endPt.lat, endPt.lng], {
+          radius: 6,
+          color: '#FFFFFF',
+          weight: 2,
+          fillColor: '#0A84FF',
+          fillOpacity: 1,
+        }).addTo(group);
+      }
+    }
+    navLine = group.addTo(map);
+  } else {
+    const latlngs = route.points.map((p) => [p.lat, p.lng]);
+    navLine = L.polyline(latlngs, {
+      color: isTemporary ? '#0A84FF' : '#FF5E2B',
+      weight: 7,
+      opacity: 0.92,
+    }).addTo(map);
+  }
 
   state.navigation = {
     route,
