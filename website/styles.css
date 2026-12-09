@@ -92,7 +92,7 @@ button, label, input {
 
 .map-top-bar {
   position: absolute;
-  top: calc(env(safe-area-inset-top, 0px) + 10px);
+  top: calc(env(safe-area-inset-top, 0px) + 24px);
   left: 14px;
   right: 14px;
   z-index: 500;
@@ -241,7 +241,7 @@ button, label, input {
 
 .search-results {
   position: absolute;
-  top: calc(max(14px, env(safe-area-inset-top)) + 52px);
+  top: calc(env(safe-area-inset-top, 0px) + 76px);
   left: 16px;
   right: 16px;
   max-width: 720px;
@@ -1089,7 +1089,7 @@ button, label.btn-chip {
 /* Google Maps-style Top Turn Banner during Active Navigation */
 .nav-top-banner {
   position: absolute;
-  top: calc(env(safe-area-inset-top, 0px) + 10px);
+  top: calc(env(safe-area-inset-top, 0px) + 24px);
   left: 14px;
   right: 14px;
   max-width: 520px;
