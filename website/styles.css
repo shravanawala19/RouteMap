@@ -192,6 +192,12 @@ button, label, input {
   align-items: flex-end;
   gap: 8px;
   flex-shrink: 0;
+  pointer-events: auto;
+}
+
+.map-top-bar.nav-mode {
+  justify-content: flex-end;
+  pointer-events: none;
 }
 
 .compass-widget {
@@ -1160,6 +1166,15 @@ button, label.btn-chip {
 
 .nav-top-banner:not(.hidden) {
   animation: iosBannerIn 0.34s cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+@media (max-width: 640px) {
+  .nav-top-banner {
+    left: 12px;
+    right: 74px;
+    padding: 10px 12px;
+    gap: 10px;
+  }
 }
 
 .nav-turn-badge {

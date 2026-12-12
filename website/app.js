@@ -1226,7 +1226,8 @@ function startNavigation(route, { isTemporary = false } = {}) {
   refreshUserMarker();
   map.setView([state.userPos.lat, state.userPos.lng], 17, { animate: true });
 
-  document.querySelector('.map-top-bar').classList.add('hidden');
+  document.querySelector('.map-top-left').classList.add('hidden');
+  document.querySelector('.map-top-bar').classList.add('nav-mode');
   document.getElementById('nav-top-banner').classList.remove('hidden');
   document.getElementById('recorder-idle-ui').classList.add('hidden');
   document.getElementById('recorder-active-ui').classList.add('hidden');
@@ -1411,7 +1412,8 @@ function stopNavigation() {
   clearOffRouteLine();
   refreshUserMarker();
   document.getElementById('nav-top-banner').classList.add('hidden');
-  document.querySelector('.map-top-bar').classList.remove('hidden');
+  document.querySelector('.map-top-left').classList.remove('hidden');
+  document.querySelector('.map-top-bar').classList.remove('nav-mode');
   document.getElementById('nav-active-ui').classList.add('hidden');
   document.getElementById('recorder-idle-ui').classList.remove('hidden');
   document.getElementById('record-sheet')?.classList.remove('collapsed');
