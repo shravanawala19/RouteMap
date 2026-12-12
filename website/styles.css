@@ -358,8 +358,11 @@ button, label, input {
   display: none;
 }
 
-.mini-rec-btn {
+.bottom-sheet:not(.collapsed) .mini-rec-btn {
   display: none;
+}
+
+.mini-rec-btn {
   min-height: 34px;
   padding: 6px 14px;
   font-size: 13px;
