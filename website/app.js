@@ -2433,6 +2433,10 @@ if (recordSheetEl && sheetToggleBtn) {
 }
 
 document.getElementById('start-rec-btn').onclick = () => startRecording({ simulate: false });
+document.getElementById('mini-rec-btn')?.addEventListener('click', (e) => {
+  e.stopPropagation();
+  startRecording({ simulate: false });
+});
 document.getElementById('sim-rec-btn').onclick = () => startRecording({ simulate: true });
 document.getElementById('add-pin-btn').onclick = dropPin;
 document.getElementById('stop-save-btn').onclick = stopAndSaveRecording;
