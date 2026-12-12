@@ -1171,6 +1171,7 @@ function setTurnArrowSvg(type) {
 function startNavigation(route, { isTemporary = false } = {}) {
   switchTab('record');
   if (navLine) map.removeLayer(navLine);
+  clearOffRouteLine();
 
   if (Array.isArray(route.segments) && route.segments.length) {
     const group = L.layerGroup();
@@ -1285,8 +1286,15 @@ function updateNavigationProgress() {
     badgeEl.classList.add('offroute');
     setTurnArrowSvg('uturn');
     document.getElementById('nav-banner-dist').textContent = `${Math.round(minDist)} m off route`;
-    document.getElementById('nav-banner-inst').textContent = 'Head back toward the route line';
+    const recDist = state.navigation.recovery?.distMeters;
+    document.getElementById('nav-banner-inst').textContent = recDist
+      ? `Shortest path to route start (${formatDist(recDist)})`
+      : 'Finding shortest path to route start...';
+    if (pts.length >= 2) {
+      maybeUpdateOffRouteRecovery(state.userPos, pts[0], state.navigation);
+    }
   } else if (nextTurn) {
+    clearOffRouteLine();
     setTurnArrowSvg(nextTurn.type);
     document.getElementById('nav-banner-dist').textContent = `In ${formatDist(distToTurn)}`;
     document.getElementById('nav-banner-inst').textContent = nextTurn.label;
@@ -1295,6 +1303,7 @@ function updateNavigationProgress() {
       speakCue(`${nextTurn.label} in ${Math.round(distToTurn)} meters`);
     }
   } else {
+    clearOffRouteLine();
     setTurnArrowSvg('straight');
     document.getElementById('nav-banner-dist').textContent = formatDist(remDist);
     document.getElementById('nav-banner-inst').textContent = `Continue to ${route.name}`;
@@ -1325,12 +1334,81 @@ function updateNavigationProgress() {
   );
 }
 
+let offRouteLine = null;
+
+function clearOffRouteLine() {
+  if (offRouteLine) {
+    map.removeLayer(offRouteLine);
+    offRouteLine = null;
+  }
+  if (state.navigation?.recovery) {
+    state.navigation.recovery.distMeters = null;
+  }
+}
+
+async function maybeUpdateOffRouteRecovery(origin, target, navSession) {
+  if (!navSession) return;
+  if (!navSession.recovery) {
+    navSession.recovery = { lastAt: 0, lastOrigin: null, fetching: false, distMeters: null };
+  }
+  const rec = navSession.recovery;
+  if (rec.fetching) return;
+  const now = Date.now();
+  const movedEnough = !rec.lastOrigin || haversineMeters(origin, rec.lastOrigin) >= 25;
+  if (offRouteLine && (!movedEnough || now - rec.lastAt < 4000)) return;
+
+  rec.fetching = true;
+  rec.lastAt = now;
+  rec.lastOrigin = { lat: origin.lat, lng: origin.lng };
+  try {
+    let recoveryPts = await fetchOsrmRoute(origin, target);
+    if (!recoveryPts || recoveryPts.length < 2) {
+      recoveryPts = [
+        { lat: origin.lat, lng: origin.lng },
+        { lat: target.lat, lng: target.lng },
+      ];
+    }
+    if (state.navigation !== navSession) return;
+    if (offRouteLine) map.removeLayer(offRouteLine);
+    const group = L.layerGroup();
+    L.polyline(
+      recoveryPts.map((p) => [p.lat, p.lng]),
+      {
+        color: '#0A84FF',
+        weight: 6,
+        opacity: 0.94,
+        dashArray: '10 8',
+      }
+    ).addTo(group);
+    L.circleMarker([target.lat, target.lng], {
+      radius: 7,
+      color: '#FFFFFF',
+      weight: 2.5,
+      fillColor: '#0A84FF',
+      fillOpacity: 1,
+    })
+      .bindTooltip('Route Start', { direction: 'top' })
+      .addTo(group);
+    offRouteLine = group.addTo(map);
+    rec.distMeters = Math.round(totalDistance(recoveryPts));
+    const instEl = document.getElementById('nav-banner-inst');
+    if (instEl && state.navigation === navSession) {
+      instEl.textContent = `Shortest path to route start (${formatDist(rec.distMeters)})`;
+    }
+  } catch {
+    // Ignore transient errors
+  } finally {
+    rec.fetching = false;
+  }
+}
+
 function stopNavigation() {
   state.navigation = null;
   if (navLine) {
     map.removeLayer(navLine);
     navLine = null;
   }
+  clearOffRouteLine();
   refreshUserMarker();
   document.getElementById('nav-top-banner').classList.add('hidden');
   document.querySelector('.map-top-bar').classList.remove('hidden');
