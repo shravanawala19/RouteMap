@@ -1150,9 +1150,8 @@ button, label.btn-chip {
   position: absolute;
   top: calc(env(safe-area-inset-top, 0px) + 24px);
   left: 14px;
-  right: 14px;
+  width: calc(100% - 88px);
   max-width: 520px;
-  margin: 0 auto;
   z-index: 540;
   border-radius: 20px;
   padding: 12px 16px;
@@ -1162,18 +1161,44 @@ button, label.btn-chip {
   background: rgba(20, 22, 26, 0.94);
   border: 1px solid rgba(255, 255, 255, 0.16);
   box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45);
+  cursor: pointer;
+  overflow: hidden;
+  transition:
+    max-width 0.38s cubic-bezier(0.32, 0.72, 0, 1),
+    padding 0.38s cubic-bezier(0.32, 0.72, 0, 1),
+    border-radius 0.38s cubic-bezier(0.32, 0.72, 0, 1),
+    gap 0.38s cubic-bezier(0.32, 0.72, 0, 1),
+    transform 0.2s cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+.nav-top-banner:active {
+  transform: scale(0.97);
 }
 
 .nav-top-banner:not(.hidden) {
   animation: iosBannerIn 0.34s cubic-bezier(0.32, 0.72, 0, 1);
 }
 
+.nav-top-banner.compact {
+  max-width: 196px;
+  width: auto;
+  padding: 6px 14px 6px 6px;
+  border-radius: 999px;
+  gap: 10px;
+}
+
 @media (max-width: 640px) {
   .nav-top-banner {
     left: 12px;
-    right: 74px;
+    width: calc(100% - 86px);
     padding: 10px 12px;
     gap: 10px;
+  }
+  .nav-top-banner.compact {
+    width: auto;
+    max-width: 184px;
+    padding: 6px 14px 6px 6px;
+    gap: 9px;
   }
 }
 
@@ -1187,6 +1212,18 @@ button, label.btn-chip {
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
+  transition: width 0.34s cubic-bezier(0.32, 0.72, 0, 1), height 0.34s cubic-bezier(0.32, 0.72, 0, 1), border-radius 0.34s cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+.nav-top-banner.compact .nav-turn-badge {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+}
+
+.nav-top-banner.compact .nav-turn-badge svg {
+  width: 18px;
+  height: 18px;
 }
 
 .nav-turn-badge.offroute {
@@ -1202,12 +1239,28 @@ button, label.btn-chip {
   font-weight: 700;
   letter-spacing: -0.4px;
   color: #fff;
+  transition: font-size 0.3s cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+.nav-top-banner.compact .nav-banner-dist {
+  font-size: 14px;
+  white-space: nowrap;
 }
 
 .nav-banner-inst {
   font-size: 13.5px;
   color: var(--text-2);
   margin-top: 2px;
+  max-height: 44px;
+  opacity: 1;
+  transition: opacity 0.22s ease, max-height 0.32s cubic-bezier(0.32, 0.72, 0, 1), margin-top 0.32s ease;
+}
+
+.nav-top-banner.compact .nav-banner-inst {
+  max-height: 0;
+  opacity: 0;
+  margin-top: 0;
+  overflow: hidden;
 }
 
 .ctrl-icon-btn.following {

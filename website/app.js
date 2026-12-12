@@ -1229,6 +1229,7 @@ function startNavigation(route, { isTemporary = false } = {}) {
   document.querySelector('.map-top-left').classList.add('hidden');
   document.querySelector('.map-top-bar').classList.add('nav-mode');
   document.getElementById('nav-top-banner').classList.remove('hidden');
+  scheduleNavBannerCompact();
   document.getElementById('recorder-idle-ui').classList.add('hidden');
   document.getElementById('recorder-active-ui').classList.add('hidden');
   document.getElementById('nav-active-ui').classList.remove('hidden');
@@ -1274,6 +1275,18 @@ function updateNavigationProgress() {
   const distToTurn = nextTurn
     ? totalDistance(pts.slice(closestIdx, nextTurn.index + 1))
     : remDist;
+
+  const cueKey = arrived
+    ? 'arrived'
+    : offRoute
+      ? 'offroute'
+      : nextTurn
+        ? `turn-${nextTurn.index}`
+        : 'straight';
+  if (state.navigation.lastBannerCueKey !== cueKey) {
+    state.navigation.lastBannerCueKey = cueKey;
+    scheduleNavBannerCompact();
+  }
 
   const badgeEl = document.getElementById('nav-turn-badge');
   badgeEl.classList.remove('offroute', 'arrive');
@@ -1334,6 +1347,31 @@ function updateNavigationProgress() {
     `${formatDist(remDist)} remaining • ${pct}%`
   );
 }
+
+let navBannerCompactTimer = null;
+
+function scheduleNavBannerCompact() {
+  const banner = document.getElementById('nav-top-banner');
+  if (!banner) return;
+  banner.classList.remove('compact');
+  if (navBannerCompactTimer) clearTimeout(navBannerCompactTimer);
+  navBannerCompactTimer = setTimeout(() => {
+    if (state.navigation) {
+      banner.classList.add('compact');
+    }
+  }, 5000);
+}
+
+document.getElementById('nav-top-banner')?.addEventListener('click', () => {
+  const banner = document.getElementById('nav-top-banner');
+  if (!banner || !state.navigation) return;
+  if (banner.classList.contains('compact')) {
+    scheduleNavBannerCompact();
+  } else {
+    if (navBannerCompactTimer) clearTimeout(navBannerCompactTimer);
+    banner.classList.add('compact');
+  }
+});
 
 let offRouteLine = null;
 
@@ -1410,6 +1448,11 @@ function stopNavigation() {
     navLine = null;
   }
   clearOffRouteLine();
+  if (navBannerCompactTimer) {
+    clearTimeout(navBannerCompactTimer);
+    navBannerCompactTimer = null;
+  }
+  document.getElementById('nav-top-banner')?.classList.remove('compact');
   refreshUserMarker();
   document.getElementById('nav-top-banner').classList.add('hidden');
   document.querySelector('.map-top-left').classList.remove('hidden');
